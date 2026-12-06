@@ -394,12 +394,14 @@ class App:
         path = store.project_dir(run.meta["project"]) / "results-inbox" / f"{time.strftime('%Y%m%d-%H%M%S')}-{name}"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
-        run.send(f"/quorum:results {run.meta['project']} {sid} {path}", self.binary, store.data_root())
+        note = " ".join(str(body.get("note", "")).split())[:3000]
+        run.send(f"/quorum:results {run.meta['project']} {sid} {path} {note}".strip(), self.binary, store.data_root())
         return {"ok": True}
 
     def stage(self, body: dict) -> dict:
         """Add one more part (the discussion, the checks, the plan...) to this run's session."""
         run, part = self.run(str(body.get("run", ""))), str(body.get("part", ""))
+        guidance = " ".join(str(body.get("text", "")).split())[:3000]
         if part not in PARTS:
             raise ValueError("Pick which part to add.")
         sid = run.meta.get("session")
@@ -407,7 +409,7 @@ class App:
             raise ValueError("This run has no saved session yet.")
         run.tr.saved_code = run.tr.saved_paper = False
         run.meta["scope"] = part
-        run.send(f"/quorum:{part} {run.meta['project']} {sid}", self.binary, store.data_root())
+        run.send(f"/quorum:{part} {run.meta['project']} {sid} {guidance}".strip(), self.binary, store.data_root())
         return {"ok": True}
 
     def paper(self, body: dict) -> dict:

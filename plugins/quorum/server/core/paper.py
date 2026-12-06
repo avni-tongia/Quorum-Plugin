@@ -94,6 +94,7 @@ def inputs(project: str, session_id: str) -> dict:
         "decision": d["outcome"], "plan": benchmark.plan_markdown(plan),
         "results_table": benchmark.results_markdown(plan, parsed), "coverage": benchmark.coverage_line(parsed),
         "deviations_from_plan": parsed.get("deviations", []), "run_notes": parsed.get("notes", ""),
+        "researcher_notes_on_run": d["results"][-1].get("note", ""),
         "hypotheses": hyps, "papers_you_may_cite": citable(record), "prior_art": _dicts(record.get("prior_art")),
         "reported_numbers": [{"id": r["id"], "benchmark": r["benchmark"], "metric": r["metric"], "unit": r["unit"], "model": r["model"],
                               "setting": r["setting"], "value": r["value"], "work": r["work"], "checked": r["check"].get("status")}
@@ -250,7 +251,7 @@ def _traceable(prose: str, source: str) -> List[str]:
 
 def check(sections: dict, material: dict, keys: set) -> List[str]:
     problems = []
-    source = " ".join([material["results_table"], material["plan"], material["notes_summary"], material["run_notes"], json.dumps(material["hypotheses"]),
+    source = " ".join([material["results_table"], material["plan"], material["notes_summary"], material["run_notes"], material["researcher_notes_on_run"], json.dumps(material["hypotheses"]),
                        json.dumps(material["reported_numbers"]), json.dumps(material["recommendation"]), " ".join(material["deviations_from_plan"])])
     for key, label in [("abstract", "Abstract")] + SECTIONS:
         text = str(sections.get(key) or "")

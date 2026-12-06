@@ -56,3 +56,4 @@ blockquote{margin:8px 0;padding:2px 12px;border-left:3px solid #d4d4d8;color:#3f
 
 .act-panel.idle{border:1px dashed #c9c9d1;background:#fafafb}.act-panel.idle p{margin:4px 0 0}
 .scroll{overflow-x:auto}.scroll table{min-width:620px}.two>div{min-width:0}
+.rbox{margin:14px 0;border:1px dashed #c9c9d1;border-radius:12px;padding:8px 14px;background:#fafafb}.rbox summary{cursor:pointer;font-weight:600}.rbox[open] summary{margin-bottom:4px}

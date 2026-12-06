@@ -1,7 +1,7 @@
 ---
 name: checks
 description: Run just the checks: Lexi looks for prior work on each direction under consideration and says what is new; Verity confirms or flags the claims made. Nothing else.
-argument-hint: <project> <question>   |   <project> <session-id>
+argument-hint: <project> <question>   |   <project> <session-id> [guidance]
 disable-model-invocation: true
 allowed-tools: Agent Read WebSearch WebFetch mcp__plugin_quorum_research__list_projects mcp__plugin_quorum_research__create_project mcp__plugin_quorum_research__get_project_context mcp__plugin_quorum_research__get_session mcp__plugin_quorum_research__verify_citations mcp__plugin_quorum_research__save_session mcp__plugin_quorum_research__annotate_session mcp__plugin_quorum_research__show_page
 ---
@@ -9,6 +9,8 @@ allowed-tools: Agent Read WebSearch WebFetch mcp__plugin_quorum_research__list_p
 Arguments: `$ARGUMENTS`: a project, then either a direction written as a question (a new session) or the id of a session that already exists (check what it contains).
 
 Read `${CLAUDE_PLUGIN_ROOT}/skills/research/SKILL.md` and follow its **Rules for every step**, **The reading level**, **How it looks in the chat** and **1. Start**. If the second argument is exactly one session id that `get_session` finds, use that session; otherwise it is a new direction to check.
+
+If a session id is followed by more text, that text is the researcher's **guidance** on this part: this is a send-back. Give it verbatim to every persona involved as binding context, and redo this part with it, replacing only this part's earlier result.
 
 Do **only** this part:
 

@@ -68,7 +68,7 @@ Type these in the Claude message box. `<project>` is a short name (the first use
 
 ### Run just one part
 
-Each works on a new question **or** on a session you already have, and every part you add keeps what is already saved.
+Each works on a new question **or** on a session you already have, and every part you add keeps what is already saved. Add text after a session id to send that part back with your comments, for example `/quorum:discuss demo ab12cd34 Flint, be harder on the sample size`.
 
 | Command | Runs | Leaves out |
 |---|---|---|
@@ -84,7 +84,7 @@ For example, only a literature map: `/quorum:literature demo What recovers reaso
 | Command | What it does |
 |---|---|
 | `/quorum:code <project> <session> [format and compute]` | write or rewrite the experiment code (script or notebook) |
-| `/quorum:results <project> <session> <results.json>` | bring results back; if a hypothesis failed, the panel proposes new directions |
+| `/quorum:results <project> <session> <results.json> [your notes]` | bring results back, with your own notes on the run if you have any; if a hypothesis failed, the panel proposes new directions |
 | `/quorum:paper <project> <session> [notes]` | draft the paper as a LaTeX project and a zip |
 
 ### Look at things and settings
@@ -130,9 +130,11 @@ or type `/quorum:web` in Claude. A private link opens the app.
 - Takes, discussion bubbles, the prior-art and fact-check tables and the benchmark plan appear as they land
 
 **Decide, with buttons.**
-- Approve, adopt one persona's view, or send it back with guidance; after results, send it back for a new direction
+- Approve, adopt one persona's view, or send it back with your comments in a text box; after results, send it back for a new direction
+- Every stop has a comment box, including after a part run on its own, which the panel redoes with your guidance
 - When a part is done, add another to the same session (the discussion, the checks, the plan)
-- Answer Tinker's format and compute questions, load `results.json`, then ask for the paper and download the LaTeX project
+- Answer Tinker's format and compute questions, then bring `results.json` back with a note of your own about the run (a crashed seed, a changed setting). You can bring results back from any stop that follows an approved plan, and the panel treats your note as your account of the run
+- Ask for the paper and download the LaTeX project
 
 ### Signing in (browser app only)
 

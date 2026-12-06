@@ -92,8 +92,10 @@ class WebApp(unittest.TestCase):
         v = self.wait_for(rid, "results")
         self.assertTrue(any(e["k"] == "code" for e in v["events"]))
         self.assertEqual(self.call("POST", "/api/results", {"run": rid, "text": ""})[0], 400)
-        self.assertEqual(self.call("POST", "/api/results", {"run": rid, "filename": "../r.json", "text": "{}"})[0], 200)
-        self.wait_for(rid, "checkpoint")
+        self.assertEqual(self.call("POST", "/api/results", {"run": rid, "filename": "../r.json", "text": "{}", "note": "seed 2 crashed, ignore it"})[0], 200)
+        back = self.wait_for(rid, "checkpoint")
+        sent = [e["text"] for e in back["events"] if e["k"] == "you" and e["text"].startswith("/quorum:results")]
+        self.assertTrue(sent and sent[-1].endswith("seed 2 crashed, ignore it"), "the note travels with the results")
         self.assertEqual(len(list((Path(self.tmp.name) / "demo" / "results-inbox").glob("*_r.json"))), 1, "the name can't escape its folder")
         self.assertEqual(self.call("GET", f"/api/run/{rid}?after={v['next']}")[1]["events"][0]["k"], "you")
         # the results came back and the hypothesis failed: send-back is offered, and the paper can be asked for
@@ -128,6 +130,10 @@ class WebApp(unittest.TestCase):
         self.assertEqual(self.call("POST", "/api/stage", {"run": rid, "part": "discuss"})[0], 200)
         v = self.wait_for(rid, "part_done")
         self.assertEqual(v["meta"]["scope"], "discuss")
+        self.assertEqual(self.call("POST", "/api/stage", {"run": rid, "part": "discuss", "text": "Flint, be harder on the sample size"})[0], 200)
+        v = self.wait_for(rid, "part_done")
+        asked = [e["text"] for e in v["events"] if e["k"] == "you"]
+        self.assertTrue(asked[-1].startswith("/quorum:discuss solo") and asked[-1].endswith("Flint, be harder on the sample size"), "a send-back carries the comments")
         stages = {e["stage"] for e in v["events"] if e["k"] == "agent" and e["state"] == "start"}
         self.assertEqual(stages, {"literature", "takes", "discussion"})
         self.assertEqual(self.call("POST", "/api/start", {"project": "solo", "question": "q", "stage": "everything"})[0], 400)

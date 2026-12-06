@@ -345,7 +345,7 @@ function drawFeed(d) {
 }
 
 function drawAct(d) {
-  var m = state.meta, box = $("act"), h = "";
+  var m = state.meta, box = $("act"), h = "", canResults = d.approved || d.resultsIn || d.stageSeen.code != null;
   if (m.status === "running") { box.innerHTML = '<div class="act-panel idle"><b>Your answer bar</b><p class="muted">It appears here when the panel has its recommendation: approve it, adopt one persona\'s view, or send it back with guidance. Nothing is approved until you press the button.</p></div>'; return; }
   var last = d.last ? '<div class="body">' + md(d.last) + "</div>" : "";
   if (m.status === "error") {
@@ -355,17 +355,19 @@ function drawAct(d) {
     h = '<div class="act-panel"><h2 style="margin-top:0">Done: ' + esc((PARTS.filter(function (x) { return x[0] === scope; })[0] || ["", "this part"])[1].toLowerCase()) + "</h2>" + last +
       (m.session ? '<p><a class="btn" href="/s/' + encodeURIComponent(m.project) + "/" + m.session + '">Open the full session page</a></p>' : "") +
       '<label class="f">Add another part to this session</label><div class="row">' + left.map(function (x) { return '<button class="btn" data-part="' + x[0] + '">' + x[1].replace("Just the ", "Add the ") + "</button>"; }).join("") + "</div>" +
+      '<label class="f">Or send this part back with your comments</label><textarea id="reply" placeholder="What should change? The panel redoes this part with your guidance."></textarea><div class="row"><button class="btn primary" id="redo">Send back</button></div>' +
+      (canResults || scope === "benchmark" ? resultsBox(false) : "") +
       '<p class="muted">Nothing here needs approving. Every part you add keeps what is already saved.</p><div id="e"></div></div>';
   } else if (m.waiting === "paper") {
     h = '<div class="act-panel"><h2 style="margin-top:0">Your paper draft</h2>' + last +
-      '<label class="f">Ask Quill for changes</label><textarea id="reply" placeholder="For example: shorten the introduction, aim at a workshop paper, state the limitation about sample size"></textarea><div class="row"><button class="btn primary" id="revise">Revise the draft</button></div><div id="e"></div></div>';
+      '<label class="f">Ask Quill for changes</label><textarea id="reply" placeholder="For example: shorten the introduction, aim at a workshop paper, state the limitation about sample size"></textarea><div class="row"><button class="btn primary" id="revise">Revise the draft</button></div>' + (canResults ? resultsBox(false) : "") + '<div id="e"></div></div>';
   } else if (m.waiting === "checkpoint") {
     var after = d.resultsIn ? '<div class="row"><button class="btn" id="newdir">Send back: propose a new direction</button>' + (d.paperDone ? "" : '<button class="btn" id="paperbtn">Write the paper from these results</button>') + '<span class="muted">The results stay in the panel\'s context.</span></div>' : "";
     h = '<div class="act-panel"><h2 style="margin-top:0">' + (d.resultsIn ? "Your call on the results" : "Your call") + "</h2>" + last + after +
       '<div class="row"><button class="btn green" id="approve">Approve this recommendation</button><select id="persona"><option value="">Adopt one persona\'s view instead…</option>' +
       ["Sage", "Flint", "Tinker", "Lexi"].map(function (n) { return "<option>" + n + "</option>"; }).join("") + '</select><button class="btn" id="approveP" disabled>Approve that</button></div>' +
       '<label class="f">Or send it back with your guidance</label><div class="chips row">' + ["@Sage", "@Flint", "@Tinker", "@Lexi"].map(function (n) { return '<button data-at="' + n + '">' + n + "</button>"; }).join("") +
-      '<span class="muted">name who should redo their take; leave empty for everyone</span></div><textarea id="reply" placeholder="What should change?"></textarea><div class="row"><button class="btn primary" id="send">Send back</button></div><div id="e"></div></div>';
+      '<span class="muted">name who should redo their take; leave empty for everyone</span></div><textarea id="reply" placeholder="What should change?"></textarea><div class="row"><button class="btn primary" id="send">Send back</button></div>' + (canResults ? resultsBox(false) : "") + '<div id="e"></div></div>';
   } else if (m.waiting === "code_questions") {
     h = '<div class="act-panel"><h2 style="margin-top:0">Before Tinker writes the code</h2>' + last +
       '<label class="f">Format</label><div class="seg"><label><input type="radio" name="fmt" value="a Python script" checked>Python script</label><label><input type="radio" name="fmt" value="a Jupyter notebook (.ipynb)">Jupyter notebook</label></div>' +
@@ -373,12 +375,17 @@ function drawAct(d) {
       '<label class="f">Already set up (optional)</label><textarea id="have" placeholder="Model weights, libraries or datasets to use; anything not to download"></textarea><div class="row"><button class="btn primary" id="codego">Write the code</button></div><div id="e"></div></div>';
   } else if (m.waiting === "results") {
     h = '<div class="act-panel"><h2 style="margin-top:0">Run it, then bring the results back</h2>' + last +
-      '<p class="muted">Run the smoke test first. When the experiment finishes, choose <code>results/results.json</code>.</p><div class="row"><input type="file" id="rfile" accept=".json,application/json"><button class="btn primary" id="rsend" disabled>Check the results</button></div><div id="e"></div></div>';
+      '<p class="muted">Run the smoke test first. When the experiment finishes, choose <code>results/results.json</code>.</p>' + resultsBox(true) + '<div id="e"></div></div>';
   } else {
     h = '<div class="act-panel">' + last + replyBox("Send") + "</div>";
   }
   box.innerHTML = h; bindAct(d);
   if (state.wasRunning) box.scrollIntoView({behavior: "smooth", block: "start"});  // it just became your turn
+}
+function resultsBox(open) {
+  return '<details class="rbox"' + (open ? " open" : "") + '><summary>Bring results back</summary><label class="f">Notes on this run (optional)</label>' +
+    '<textarea id="rnote" placeholder="Anything the panel should know: a crashed seed, a changed setting, what looked odd. They are treated as your own account."></textarea>' +
+    '<div class="row"><input type="file" id="rfile" accept=".json,application/json"><button class="btn primary" id="rsend" disabled>Check the results</button></div></details>';
 }
 function replyBox(label) { return '<textarea id="reply" placeholder="Type your reply"></textarea><div class="row"><button class="btn primary" id="send">' + label + '</button></div><div id="e"></div>'; }
 function say(text, btn) {
@@ -393,6 +400,8 @@ function bindAct() {
   if (s) s.onclick = function () { var t = $("reply").value.trim(); if (!t) { $("e").innerHTML = '<div class="err">Type something first.</div>'; return; } say(t, s); };
   function ask(text, btn) { btn.disabled = true; api("/api/paper", {run: state.run, text: text}).then(function () { state.sig = ""; poll(); }).catch(function (e) { $("e").innerHTML = '<div class="err">' + esc(e.message) + "</div>"; btn.disabled = false; }); }
   document.querySelectorAll("[data-part]").forEach(function (b) { b.onclick = function () { b.disabled = true; api("/api/stage", {run: state.run, part: b.getAttribute("data-part")}).then(function () { state.sig = ""; poll(); }).catch(function (e) { $("e").innerHTML = '<div class="err">' + esc(e.message) + "</div>"; b.disabled = false; }); }; });
+  var rd = $("redo");
+  if (rd) rd.onclick = function () { var t = $("reply").value.trim(); if (!t) { $("e").innerHTML = '<div class="err">Say what should change.</div>'; return; } rd.disabled = true; api("/api/stage", {run: state.run, part: state.meta.scope, text: t}).then(function () { state.sig = ""; poll(); }).catch(function (e) { $("e").innerHTML = '<div class="err">' + esc(e.message) + "</div>"; rd.disabled = false; }); };
   var nd = $("newdir"), pb = $("paperbtn"), rv = $("revise");
   if (nd) nd.onclick = function () { var t = $("reply"); t.value = "The hypothesis did not hold as stated. Say what the data does and does not rule out, then propose up to three new directions the numbers point to."; t.focus(); };
   if (pb) pb.onclick = function () { ask("", pb); };
@@ -404,7 +413,7 @@ function bindAct() {
   };
   var rf = $("rfile"), rs = $("rsend"), body = "";
   if (rf) { rf.onchange = function () { var f = rf.files[0]; if (!f) return; var r = new FileReader(); r.onload = function () { body = r.result; rs.disabled = false; rs.setAttribute("data-name", f.name); }; r.readAsText(f); }; }
-  if (rs) rs.onclick = function () { rs.disabled = true; api("/api/results", {run: state.run, filename: rs.getAttribute("data-name"), text: body}).then(function () { state.sig = ""; poll(); }).catch(function (e) { $("e").innerHTML = '<div class="err">' + esc(e.message) + "</div>"; rs.disabled = false; }); };
+  if (rs) rs.onclick = function () { rs.disabled = true; api("/api/results", {run: state.run, filename: rs.getAttribute("data-name"), text: body, note: ($("rnote") || {}).value || ""}).then(function () { state.sig = ""; poll(); }).catch(function (e) { $("e").innerHTML = '<div class="err">' + esc(e.message) + "</div>"; rs.disabled = false; }); };
 }
 
 /* ---------------------------------------------------------------- routing */

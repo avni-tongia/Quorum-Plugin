@@ -233,11 +233,13 @@ class Server(unittest.TestCase):
         err, _ = self.call("get_paper_inputs", {"project": "demo", "session_id": sid})
         self.assertTrue(err, "no results, nothing to write up")
         cells = [{"benchmark": "B", "condition": c, "value": v, "ci_low": v - .01, "ci_high": v + .01, "n": 200} for c, v in (("Base", .5), ("Ours", .52))]
-        self.call("attach_results", {"project": "demo", "session_id": sid, "results_text": json.dumps({"cells": cells})})
+        _, attached = self.call("attach_results", {"project": "demo", "session_id": sid, "results_text": json.dumps({"cells": cells}), "note": "seed 2 crashed"})
+        self.assertEqual(attached["note_from_researcher"], "seed 2 crashed")
         err, material = self.call("get_paper_inputs", {"project": "demo", "session_id": sid})
         self.assertFalse(err)
         self.assertEqual([p["key"] for p in material["papers_you_may_cite"]], ["wang2023self"], "an unverified paper can't be cited")
         self.assertEqual(material["hypotheses"][0]["code_reading"], "against")
+        self.assertEqual(material["researcher_notes_on_run"], "seed 2 crashed", "the researcher's own account of the run reaches the writer")
 
         prose = "This paragraph has enough words in it to count as a real section of the paper."
         good = {k: prose for k, _ in paper.SECTIONS}

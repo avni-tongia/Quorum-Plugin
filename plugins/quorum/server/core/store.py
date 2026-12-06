@@ -362,7 +362,7 @@ def save_experiment_prompt(project: str, session_id: str, prompt_markdown: str, 
 
 
 def attach_results(project: str, session_id: str, results_text: str, filename: str = "results.json",
-                   decision_n: Optional[int] = None) -> dict:
+                   decision_n: Optional[int] = None, note: str = "") -> dict:
     """Reads a results file back by code and checks it against the approved plan."""
     record = load_session(project, session_id)
     decisions = record.get("decisions", [])
@@ -389,7 +389,8 @@ def attach_results(project: str, session_id: str, results_text: str, filename: s
     raw_path.parent.mkdir(parents=True, exist_ok=True)
     raw_path.write_text(results_text)
     d.setdefault("results", []).append(
-        {"received_at": _now(), "received_after_round": len(record.get("rounds", [])), "filename": filename, "path": str(raw_path), "parsed": parsed}
+        {"received_at": _now(), "received_after_round": len(record.get("rounds", [])), "filename": filename, "path": str(raw_path), "parsed": parsed,
+         "note": str(note or "").strip()[:3000]}
     )
     _write_session(project, record)
     _write_decisions_log(project)
@@ -405,5 +406,6 @@ def attach_results(project: str, session_id: str, results_text: str, filename: s
         "results_table": table,
         "decision_criteria": benchmark.criteria_text(plan),
         "problems": parsed["problems"],
+        "note_from_researcher": str(note or "").strip()[:3000],
         "hypothesis_readings": knowledge.readings_markdown(record),
     }

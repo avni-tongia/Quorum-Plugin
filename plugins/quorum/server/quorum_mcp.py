@@ -79,7 +79,8 @@ TOOLS = [
           {"project": PROJECT, "session_id": SESSION,
            "results_path": {"type": "string", "description": "Path to results/results.json (preferred)."},
            "results_text": {"type": "string", "description": "The results JSON pasted as text, if there is no file."},
-           "decision_n": {"type": "integer"}},
+           "decision_n": {"type": "integer"},
+           "note": {"type": "string", "description": "The researcher's own notes on this run (a crashed seed, a changed setting), in their words. Saved with the results."}},
           ["project", "session_id"]),
     _tool("annotate_session",
           "Add or replace a saved session's knowledge map, glossary, reported numbers and targets without touching anything else. Reported numbers are checked against the arXiv paper by code. Returns what is still loose, unexplained or unconfirmed.",
@@ -228,7 +229,7 @@ def _call(name: str, args: dict):
         if not text.strip():
             raise ValueError("Give results_path (preferred) or results_text.")
         name_ = Path(args["results_path"]).name if args.get("results_path") else "pasted-results.json"
-        return store.attach_results(args["project"], args["session_id"], text, name_, args.get("decision_n"))
+        return store.attach_results(args["project"], args["session_id"], text, name_, args.get("decision_n"), args.get("note", ""))
     if name == "annotate_session":
         record = store.annotate_session(args["project"], args["session_id"], args.get("knowledge_graph"), args.get("glossary"),
                                         args.get("reported_results"), args.get("targets"))
