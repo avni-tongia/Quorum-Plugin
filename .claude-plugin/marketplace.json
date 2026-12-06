@@ -1,0 +1,12 @@
+{
+  "name": "quorum-local",
+  "description": "Quorum: a research group of Claude persona subagents",
+  "owner": { "name": "avni-tongia" },
+  "plugins": [
+    {
+      "name": "quorum",
+      "source": "./plugins/quorum",
+      "description": "A research group of Claude persona subagents: maps prior work, debates, recommends with a benchmark plan you approve, and checks results by code."
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "name": "quorum",
+  "displayName": "Quorum",
+  "version": "0.11.3",
+  "description": "A research group of Claude persona subagents: maps prior work, debates, recommends with a benchmark plan you approve, and checks results by code.",
+  "author": { "name": "avni-tongia" },
+  "license": "MIT",
+  "keywords": ["research", "literature-review", "benchmarking", "subagents"]
+}
