@@ -18,9 +18,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from core import benchmark, citations, evidence, experiment, knowledge, levels, metrics, snapshot, store  # noqa: E402
+from core import benchmark, citations, evidence, experiment, knowledge, levels, metrics, paper, snapshot, store  # noqa: E402
 
-SERVER_INFO = {"name": "quorum-research", "version": "0.11.3"}
+SERVER_INFO = {"name": "quorum-research", "version": "0.12.0"}
 DEFAULT_PROTOCOL = "2025-06-18"
 MAX_RESULTS_FILE_BYTES = 2_000_000
 INSTRUCTIONS = (
@@ -120,6 +120,14 @@ TOOLS = [
            "compute": {"type": "string", "description": "What the human said they can run on, in their words."},
            "files": {"type": "array", "items": {"type": "object"}, "description": "[{name, content}]. experiment.py is required; for a notebook mark cells with '# %%' (and '# %% [markdown]'). Optionally requirements.txt, a job .sh, a README.md."}},
           ["project", "session_id", "format", "compute", "files"]),
+    _tool("get_paper_inputs",
+          "Everything the paper writer may use for a session that has results: the verified papers with their citation keys, the plan, the results table, the hypotheses with their code readings and the human's calls, the prior-art verdicts, and any earlier draft. Fails if nothing has been measured yet.",
+          {"project": PROJECT, "session_id": SESSION}, ["project", "session_id"]),
+    _tool("save_paper",
+          "Build the paper draft as a LaTeX project and a zip for Overleaf. Sections are plain text with [@key] citations; code escapes them, builds the results and hypothesis tables and the bibliography from verified papers only, and reports any citation, number or claim it could not trace. Compiles nothing.",
+          {"project": PROJECT, "session_id": SESSION, "title": {"type": "string"}, "authors": {"type": "string", "description": "As the human wants them shown; optional."},
+           "sections": {"type": "object", "description": "{abstract, introduction, related_work, method, experiments, results, discussion, limitations, conclusion}: plain text, `- ` bullets, **bold**, [@key] citations."}},
+          ["project", "session_id", "title", "sections"]),
     _tool("open_app",
           "Start Quorum's browser app (if it isn't running) and open it. Returns its private link.",
           {"open": {"type": "boolean", "description": "Open it in the browser. Default true."}}, []),
@@ -242,6 +250,10 @@ def _call(name: str, args: dict):
         path.write_text(metrics.html(found), encoding="utf-8")
         opened = args.get("open", True) is not False and _open_in_browser(path)
         return f"{metrics.markdown(found)}\n(Page: {path}{', opened' if opened else ''})"
+    if name == "get_paper_inputs":
+        return paper.inputs(args["project"], args["session_id"])
+    if name == "save_paper":
+        return paper.save(args["project"], args["session_id"], args.get("title", ""), args.get("sections"), args.get("authors", ""))
     if name == "get_experiment_spec":
         return experiment.spec(args["project"], args["session_id"])
     if name == "save_experiment_code":

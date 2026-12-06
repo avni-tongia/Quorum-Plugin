@@ -96,6 +96,24 @@ class WebApp(unittest.TestCase):
         self.wait_for(rid, "checkpoint")
         self.assertEqual(len(list((Path(self.tmp.name) / "demo" / "results-inbox").glob("*_r.json"))), 1, "the name can't escape its folder")
         self.assertEqual(self.call("GET", f"/api/run/{rid}?after={v['next']}")[1]["events"][0]["k"], "you")
+        # the results came back and the hypothesis failed: send-back is offered, and the paper can be asked for
+        v = self.call("GET", f"/api/run/{rid}")[1]
+        self.assertIn("results_in", [e["k"] for e in v["events"]])
+        self.assertEqual(self.call("POST", "/api/paper", {"run": rid, "text": "workshop length"})[0], 200)
+        v = self.wait_for(rid, "paper")
+        made = [e for e in v["events"] if e["k"] == "paper"]
+        self.assertEqual(len(made), 1)
+        self.assertEqual(made[0]["title"], "A negative result")
+        self.assertIn("0.77", made[0]["problems"][0])
+        self.assertEqual(self.call("GET", "/p/demo/abc12345/paper.zip")[0], 400, "no zip until one is built")
+        zipped = Path(self.tmp.name) / "demo" / "paper" / "abc12345"
+        zipped.mkdir(parents=True)
+        (zipped / "paper.zip").write_bytes(b"PK")
+        status, data, resp = self.call("GET", "/p/demo/abc12345/paper.zip")
+        self.assertEqual((status, data), (200, b"PK"))
+        self.assertIn("attachment", resp.getheader("Content-Disposition"))
+        self.assertEqual(self.call("GET", "/p/..%2Fx/abc12345/paper.zip")[0], 400)
+
 
     def test_asks_for_a_sign_in_when_claude_is_logged_out(self):
         os.environ["FAKE_AUTH_FAIL"] = "1"
@@ -129,6 +147,7 @@ class WaitingKind(unittest.TestCase):
         self.assertEqual(waiting_kind("Reply approve.", False, False), "message")
         self.assertEqual(waiting_kind("Before I write the code: format?", False, True), "code_questions")
         self.assertEqual(waiting_kind("Code saved.", True, False), "results")
+        self.assertEqual(waiting_kind("Draft saved. Your call.", True, True, True), "paper")
 
 if __name__ == "__main__":
     unittest.main()

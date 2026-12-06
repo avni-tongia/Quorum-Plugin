@@ -1,8 +1,8 @@
 # Quorum for Claude Code
 
-A research group that runs on Claude. You bring a question; a panel maps prior work, debates it and recommends an experiment. **You make every decision.** When you approve, it writes the experiment code; when you bring results back, the panel weighs the real numbers.
+A research group that runs on Claude, from question to paper. You bring a question; a panel maps prior work, debates it and recommends an experiment. **You make every decision.** When you approve, it writes the experiment code; when you bring results back, the panel weighs the real numbers, proposes a new direction if the hypothesis failed, and drafts the paper for Overleaf.
 
-Version 0.11.3 · the plugin is in `plugins/quorum/`
+Version 0.12.0 · the plugin is in `plugins/quorum/`
 
 ## How it is built
 
@@ -21,6 +21,7 @@ Version 0.11.3 · the plugin is in `plugins/quorum/`
 | 🧑‍⚖️ | Flint | finds the weak point | Opus |
 | 🧑‍🔧 | Tinker | benchmark plan and experiment code | Sonnet |
 | 🕵️ | Verity | fact-checking | Sonnet |
+| 🧑‍🎨 | Quill | drafts the paper from your results | Sonnet |
 
 An extra helper, the explainer, rewrites sessions for easier reading levels.
 
@@ -68,7 +69,8 @@ Type these in the Claude message box.
 | `/quorum:research <project> <question>` | start a research session (creates the project the first time) |
 | `/quorum:research <project> continue <session>` | pick a session up again |
 | `/quorum:code <project> <session> [format and compute]` | write or rewrite the code for an approved experiment |
-| `/quorum:results <project> <session> <results.json>` | bring results back for the panel to weigh |
+| `/quorum:results <project> <session> <results.json>` | bring results back for the panel to weigh; a failed hypothesis gets new directions |
+| `/quorum:paper <project> <session> [notes]` | draft the paper as a LaTeX project and a zip for Overleaf |
 | `/quorum:view <project> [session]` | open a session as a web page |
 | `/quorum:snapshot <project> [session]` | where a session or project stands |
 | `/quorum:level <project> newcomer\|familiar\|expert [session]` | set how things are explained |
@@ -94,7 +96,8 @@ To share your notes, name the file in your question: "my notes are in ~/notes.md
 3. **Discussion and checks:** debate, prior-work check, fact-check.
 4. **Recommendation:** with a benchmark plan. It stops for your call.
 5. **Code:** after approval, Tinker asks for format (script or notebook) and compute, then writes it.
-6. **Results:** you run it, bring `results.json` back, and the panel weighs it.
+6. **Results:** you run it, bring `results.json` back, and the panel weighs it. If a hypothesis did not hold, the panel says what that rules out and proposes up to three new directions; send it back with your guidance to take one further.
+7. **Paper:** Quill drafts the sections from the verified papers and your real numbers. Code builds the tables and bibliography and checks it.
 
 ## Features
 
@@ -105,6 +108,12 @@ To share your notes, name the file in your question: "my notes are in ~/notes.md
 - Charts of published results against stop, worth-pursuing and proposed publishable bars
 - Glossary grouped by category
 - Prior-art check as a table (closest work, what it already does, what is new, verdict), and tables for where the panel stands and how the recommendation compares
+
+**Paper**
+- A LaTeX project (`main.tex`, sections, results and hypothesis tables, `references.bib`) and `paper.zip`: in Overleaf choose New Project, then Upload Project
+- Quill's prose is escaped by code, so nothing can run a LaTeX command; results tables come from your results file; the bibliography holds only papers verified by code
+- Anything it cannot trace is listed: a citation that isn't a verified paper, a decimal or percentage that isn't in your results, an abstract that claims an improvement when every reading is against
+- Negative results are written up as negative results
 
 **Experiments**
 - Benchmark plan and a ready-to-paste coding-agent prompt
@@ -126,6 +135,7 @@ Kept in `~/QuorumResearch` (change with `QUORUM_DATA_DIR`), so updating the plug
 <project>/brief.md, decisions.md        running notes and approved decisions
 <project>/sessions/<id>.html .md .json  each session
 <project>/experiments/                  prompts and code
+<project>/paper/<session>/               LaTeX project and paper.zip
 <project>/results/, snapshots/          results as received, and summaries
 .metrics/, metrics.html                 monitoring
 ```
@@ -137,6 +147,7 @@ Kept in `~/QuorumResearch` (change with `QUORUM_DATA_DIR`), so updating the plug
 - "Could not verify" means no match was found, not that a paper doesn't exist.
 - A quoted number being in a paper doesn't prove it was read from the right row.
 - A "publishable" bar is a proposal, not a guarantee.
+- The paper is a draft. Code checks citations and decimal numbers, not whether a sentence is a fair reading of a paper; integers and years are not checked. It is not compiled here (no LaTeX), and there is no Overleaf connector: you upload the zip yourself.
 - Every persona is a Claude model, so their views are less independent than real colleagues'.
 - `/quorum:metrics` reads counts from Claude Code's local logs of Quorum sessions.
 

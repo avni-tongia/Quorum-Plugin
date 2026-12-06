@@ -40,9 +40,9 @@ def agent(kind, task, text, searches=()):
     return ident
 
 
-def tool(name, result):
+def tool(name, result, data=None):
     ident = uid()
-    assistant([{"type": "tool_use", "id": ident, "name": f"mcp__plugin_quorum_research__{name}", "input": {}}])
+    assistant([{"type": "tool_use", "id": ident, "name": f"mcp__plugin_quorum_research__{name}", "input": data or {}}])
     emit({"type": "user", "parent_tool_use_id": None, "message": {"role": "user", "content": [
         {"type": "tool_result", "tool_use_id": ident, "content": [{"type": "text", "text": json.dumps(result)}]}]}})
 
@@ -76,6 +76,15 @@ elif prompt.strip().lower().startswith("approve"):
     tool("record_decision", {"decision": {"n": 1}})
     agent("experiment-designer", "EXPERIMENT PROMPT", "# Goal ...")
     finish("Tinker: Before I write the code:\n1. Format?\n2. Compute?")
+elif prompt.startswith("/quorum:results"):
+    tool("attach_results", {"matched": True, "coverage": "2 of 2 planned cells filled", "hypothesis_readings": "- **H1** Ours beats Base - code reading: **against**"})
+    tool("save_session", {"session_id": "abc12345", "citations": {"verified": 1, "total": 1}, "plan_problems": [], "graph_problems": []})
+    finish("The hypothesis did not hold. **Your call.** Reply `approve` or send it back.")
+elif prompt.startswith("/quorum:paper"):
+    agent("paper-writer", "PAPER DRAFT", '{"title": "T"}')
+    tool("save_paper", {"folder": "/tmp/x/paper/abc12345", "zip": "/tmp/x/paper/abc12345/paper.zip", "version": 1, "files": ["main.tex"], "paper_problems": ["Abstract has numbers that appear nowhere: 0.77."]},
+         {"title": "A negative result", "sections": {"abstract": "We found no gain.", "results": "Nothing improved."}})
+    finish("Draft saved. **Your call.** Reply with changes or say done.")
 elif prompt.startswith("Format:"):
     agent("experiment-designer", "EXPERIMENT CODE", "Saved 3 files.")
     tool("save_experiment_code", {"folder": "/tmp/x/experiments/abc12345-d1", "files": ["experiment.py", "quorum_run.py"], "run": ["python experiment.py --smoke"], "warnings": []})

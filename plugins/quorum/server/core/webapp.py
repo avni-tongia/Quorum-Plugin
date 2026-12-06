@@ -21,15 +21,16 @@ import urllib.parse
 from pathlib import Path
 
 from . import avatars, mapview, page, store
+from . import paper as paper_core
 
 ROOT = Path(__file__).resolve().parents[2]          # the plugin folder
 WEB = Path(__file__).resolve().parents[1] / "web"
 ALLOWED = "Agent,Read,WebSearch,WebFetch,mcp__plugin_quorum_research"
 WHO = {"literature-reviewer": "lexi", "domain-expert": "sage", "critic": "flint", "experiment-designer": "tinker",
-       "fact-checker": "verity", "explainer": "explainer"}
+       "fact-checker": "verity", "explainer": "explainer", "paper-writer": "quill"}
 TASKS = (("LITERATURE REVIEW", "literature"), ("INDIVIDUAL TAKE", "takes"), ("OPENING THE DISCUSSION", "discussion"),
          ("DISCUSSION TURN", "discussion"), ("PRIOR-ART CHECK", "checks"), ("BENCHMARK PLAN", "plan"),
-         ("EXPERIMENT PROMPT", "approval"), ("EXPERIMENT CODE", "code"))
+         ("EXPERIMENT PROMPT", "approval"), ("EXPERIMENT CODE", "code"), ("PAPER DRAFT", "paper"))
 RUN_ID = re.compile(r"^[a-f0-9]{10}$")
 MAX_BODY = 3_000_000
 SIGN_IN = ("Claude Code's command line isn't signed in. Run this once in a terminal, then try again:\n\"{binary}\" auth login")
@@ -81,6 +82,8 @@ class Translator:
 
     def __init__(self):
         self.agents, self.tools, self.live, self.last_text, self.saved_code = {}, {}, "", "", False
+        self.inputs = {}  # what the model passed to the tools whose input the page shows
+        self.saved_paper = False
         self.pending = False  # a session is saved and you have not decided yet
 
     def feed(self, o: dict) -> list:
@@ -117,6 +120,8 @@ class Translator:
     def _tool_use(self, b: dict, parent) -> list:
         name, data, ident = b.get("name", ""), b.get("input") or {}, b.get("id")
         self.tools[ident] = name
+        if _short(name) == "save_paper":
+            self.inputs[ident] = data
         if parent is None and name in ("Agent", "Task"):
             role = str(data.get("subagent_type", "")).split(":")[-1]
             prompt = str(data.get("prompt", ""))
@@ -125,6 +130,8 @@ class Translator:
                 task = ("EASIER VERSIONS", "levels")
             elif role == "fact-checker":
                 task = ("FACT CHECK", "checks")
+            elif role == "paper-writer":
+                task = ("PAPER DRAFT", "paper")
             who = WHO.get(role, role or "helper")
             self.agents[ident] = {"who": who, "task": task[0], "stage": task[1]}
             return [{"k": "agent", "state": "start", "id": ident, "who": who, "task": task[0], "stage": task[1],
@@ -142,7 +149,7 @@ class Translator:
         if parent is None and name.startswith("mcp__"):
             label = {"save_session": "saving the session", "record_decision": "recording your decision",
                      "save_experiment_prompt": "saving the coding-agent prompt", "save_experiment_code": "saving the code",
-                     "show_page": "opening the session page", "get_project_context": "reading the project"}.get(_short(name))
+                     "show_page": "opening the session page", "save_paper": "saving the paper draft", "get_project_context": "reading the project"}.get(_short(name))
             return [{"k": "activity", "who": "orchestrator", "text": label}] if label else []
         return []
 
@@ -173,6 +180,15 @@ class Translator:
         if name == "save_experiment_code" and isinstance(data, dict) and data.get("folder"):
             self.saved_code = True
             return [{"k": "code", "folder": data["folder"], "files": data.get("files"), "run": data.get("run"), "warnings": data.get("warnings")}]
+        if name == "attach_results" and isinstance(data, dict) and data.get("matched"):
+            self.saved_paper = False
+            return [{"k": "results_in", "coverage": data.get("coverage", ""), "readings": data.get("hypothesis_readings", "")}]
+        if name == "save_paper" and isinstance(data, dict) and data.get("zip"):
+            self.saved_paper = True
+            given = self.inputs.get(ident) or {}
+            sections = {k: str(v)[:12000] for k, v in (given.get("sections") or {}).items() if isinstance(v, str)}
+            return [{"k": "paper", "version": data.get("version"), "folder": data.get("folder"), "files": data.get("files"),
+                     "problems": data.get("paper_problems") or [], "title": str(given.get("title", ""))[:200], "sections": sections}]
         if name == "record_decision" and not b.get("is_error"):
             self.pending = False
             return [{"k": "approved"}]
@@ -181,11 +197,13 @@ class Translator:
         return []
 
 
-def waiting_kind(last_text: str, saved_code: bool, pending: bool = False) -> str:
+def waiting_kind(last_text: str, saved_code: bool, pending: bool = False, saved_paper: bool = False) -> str:
     """What the human is being asked for. A saved session nobody has decided on is always a
     checkpoint, whatever words the Orchestrator used to say so."""
     if "Before I write the code" in last_text:
         return "code_questions"
+    if saved_paper:
+        return "paper"
     if "Your call" in last_text or (pending and not saved_code):
         return "checkpoint"
     return "results" if saved_code else "message"
@@ -265,7 +283,7 @@ class Run:
         if failed:
             self._add({"k": "error", "text": SIGN_IN.format(binary=binary) if "authenticate" in failed.lower() or "login" in failed.lower() else failed[:600]})
         self.meta.update(status="error" if failed else "waiting", updated=time.time(),
-                         waiting="" if failed else waiting_kind(self.tr.last_text, self.tr.saved_code, self.tr.pending))
+                         waiting="" if failed else waiting_kind(self.tr.last_text, self.tr.saved_code, self.tr.pending, self.tr.saved_paper))
         self._save_meta()
 
     def cancel(self):
@@ -372,6 +390,21 @@ class App:
         run.send(f"/quorum:results {run.meta['project']} {sid} {path}", self.binary, store.data_root())
         return {"ok": True}
 
+    def paper(self, body: dict) -> dict:
+        """Ask for the paper (or a revision) for this run's session."""
+        run, notes = self.run(str(body.get("run", ""))), " ".join(str(body.get("text", "")).split())[:2000]
+        sid = run.meta.get("session")
+        if not sid:
+            raise ValueError("This run has no saved session yet.")
+        run.send(f"/quorum:paper {run.meta['project']} {sid} {notes}".strip(), self.binary, store.data_root())
+        return {"ok": True}
+
+    def paper_zip(self, project: str, sid: str) -> bytes:
+        path = paper_core.folder(project, sid) / "paper.zip"
+        if not path.is_file():
+            raise ValueError("No paper has been drafted for this session yet.")
+        return path.read_bytes()
+
     def session_page(self, project: str, sid: str) -> bytes:
         path = store.session_page(project, sid)
         return path.read_bytes().replace(b"<nav><b>Quorum</b>", b'<nav><b><a href="/" style="color:inherit;text-decoration:none">\xe2\x86\x90 Quorum</a></b>', 1)
@@ -442,6 +475,9 @@ def handler(app: App, port_of):
                     return self._json(200, app.home())
                 if parts[:2] == ["api", "run"] and len(parts) == 3:
                     return self._json(200, app.run(parts[2]).view(int((query.get("after") or ["0"])[0])))
+                if parts[0] == "p" and len(parts) == 4 and parts[3] == "paper.zip":
+                    return self._send(200, app.paper_zip(parts[1], parts[2]), "application/zip",
+                                      extra={"Content-Disposition": f'attachment; filename="{parts[1]}-{parts[2]}-paper.zip"'})
                 if parts[0] == "s" and len(parts) == 3:
                     return self._send(200, app.session_page(parts[1], parts[2]), csp=False)
             except (ValueError, KeyError, OSError) as e:
@@ -456,7 +492,7 @@ def handler(app: App, port_of):
                 if length > MAX_BODY:
                     return self._json(413, {"error": "too large"})
                 body = json.loads(self.rfile.read(length) or b"{}")
-                route = {"/api/start": app.start, "/api/reply": app.reply, "/api/results": app.results}.get(self.path)
+                route = {"/api/start": app.start, "/api/reply": app.reply, "/api/results": app.results, "/api/paper": app.paper}.get(self.path)
                 if self.path == "/api/cancel":
                     app.run(str(body.get("run", ""))).cancel()
                     return self._json(200, {"ok": True})

@@ -18,7 +18,7 @@ REPO = Path(__file__).resolve().parent.parent
 ROOT = REPO / "plugins" / "quorum"  # the plugin; REPO is also a one-plugin marketplace
 sys.path.insert(0, str(ROOT / "server"))
 
-from core import avatars, benchmark, evidence, knowledge, levels, mapview, metrics, page  # noqa: E402
+from core import avatars, benchmark, evidence, knowledge, levels, mapview, metrics, page, paper  # noqa: E402
 from quorum_mcp import TOOLS  # noqa: E402
 
 NETWORK = os.environ.get("QUORUM_TEST_NETWORK") == "1"
@@ -58,7 +58,7 @@ class Structure(unittest.TestCase):
     def test_agents_are_well_formed_and_read_only(self):
         server_tools = {MCP_PREFIX + t["name"] for t in TOOLS}
         agents = sorted((ROOT / "agents").glob("*.md"))
-        self.assertEqual(len(agents), 6)  # five panel members and the explainer
+        self.assertEqual(len(agents), 7)  # five panel members, the explainer and the paper writer
         for path in agents:
             fm = frontmatter(path)
             self.assertRegex(fm.get("name", ""), r"^[a-z][a-z0-9-]*$", path)
@@ -83,7 +83,7 @@ class Structure(unittest.TestCase):
             for name in re.findall(r"`quorum:([a-z-]+)`", body):
                 self.assertIn(name, agent_names, f"{path}: refers to missing agent quorum:{name}")
             for tool in re.findall(r"`(\w+)`", body):
-                if tool in {"record_decision", "save_experiment_prompt", "attach_results", "save_session", "get_session", "snapshot", "show_page", "annotate_session", "set_hypothesis", "set_reading_level", "get_level_texts", "save_level_texts", "metrics", "get_experiment_spec", "save_experiment_code", "open_app"}:
+                if tool in {"record_decision", "save_experiment_prompt", "attach_results", "save_session", "get_session", "snapshot", "show_page", "annotate_session", "set_hypothesis", "set_reading_level", "get_level_texts", "save_level_texts", "metrics", "get_experiment_spec", "save_experiment_code", "open_app", "get_paper_inputs", "save_paper"}:
                     self.assertIn(MCP_PREFIX + tool, server_tools)
 
 
@@ -207,6 +207,67 @@ class Server(unittest.TestCase):
         for expected in ('class="graph"', "rejected by you", 'class="term"', 'id="glossary"', "script-src 'sha256-"):
             self.assertIn(expected, html)
 
+    def _measured_session(self, abstract_ok=True):
+        """A session with one verified paper, an approved plan and results where the treatment does not clearly win."""
+        self.call("create_project", {"name": "demo", "description": "d"})
+        plan = {"applicable": True, "benchmarks": [{"name": "B", "metric": "accuracy"}], "success_criteria": ["c"],
+                "conditions": [{"name": "Base", "role": "baseline"}, {"name": "Ours"}]}
+        hyp = {"id": "H1", "gap": "g1", "statement": "Ours beats Base", "accept_if": "a", "reject_if": "r",
+               "treatment": "Ours", "baseline": "Base", "min_difference": 0.05}
+        graph = {"ideas": [{"id": "i1", "label": "Voting", "works": [1]}], "gaps": [{"id": "g1", "label": "untested", "between": ["i1"]}], "hypotheses": [hyp]}
+        work = {"citation": 'Wang, X. (2023). "Self-consistency improves reasoning" arXiv:2203.11171', "what_it_did": "votes", "link": "arXiv:2203.11171"}
+        unverified = {"citation": 'Nobody (2020). "Made up paper"', "what_it_did": "x"}
+        record = {"question": "Does voting help?", "benchmark_plan": plan, "knowledge_graph": graph, "literature": {"works": [work, unverified]}}
+        _, saved = self.call("save_session", {"project": "demo", "record": record})
+        sid = saved["session_id"]
+        path = Path(self.tmp.name) / "demo" / "sessions" / f"{sid}.json"
+        data = json.loads(path.read_text())
+        data["literature"]["works"][0]["verified"] = True
+        data["literature"]["works"][1]["verified"] = False
+        path.write_text(json.dumps(data))
+        self.call("record_decision", {"project": "demo", "session_id": sid, "outcome": "o", "benchmark_plan": plan})
+        return sid
+
+    def test_paper_needs_results_and_is_built_from_verified_papers_and_real_numbers(self):
+        sid = self._measured_session()
+        err, _ = self.call("get_paper_inputs", {"project": "demo", "session_id": sid})
+        self.assertTrue(err, "no results, nothing to write up")
+        cells = [{"benchmark": "B", "condition": c, "value": v, "ci_low": v - .01, "ci_high": v + .01, "n": 200} for c, v in (("Base", .5), ("Ours", .52))]
+        self.call("attach_results", {"project": "demo", "session_id": sid, "results_text": json.dumps({"cells": cells})})
+        err, material = self.call("get_paper_inputs", {"project": "demo", "session_id": sid})
+        self.assertFalse(err)
+        self.assertEqual([p["key"] for p in material["papers_you_may_cite"]], ["wang2023self"], "an unverified paper can't be cited")
+        self.assertEqual(material["hypotheses"][0]["code_reading"], "against")
+
+        prose = "This paragraph has enough words in it to count as a real section of the paper."
+        good = {k: prose for k, _ in paper.SECTIONS}
+        good["abstract"] = "We found no clear gain: 0.52 against 0.5 on B, building on [@wang2023self]. " + prose
+        err, saved = self.call("save_paper", {"project": "demo", "session_id": sid, "title": "A null result", "sections": good})
+        self.assertFalse(err)
+        self.assertEqual(saved["paper_problems"], [])
+        folder = Path(saved["folder"])
+        import zipfile
+        self.assertTrue({"main.tex", "references.bib", "tables/results.tex", "sections/abstract.tex"} <= set(zipfile.ZipFile(saved["zip"]).namelist()))
+        self.assertIn("0.52", (folder / "tables" / "results.tex").read_text(), "the table comes from the results file")
+        self.assertIn("wang2023self", (folder / "references.bib").read_text())
+        self.assertNotIn("nobody", (folder / "references.bib").read_text().lower())
+
+        bad = {**good, "abstract": "Our method improves accuracy to 0.77 and beats everything [@invented2024]. " + prose,
+               "method": "Use \\input{/etc/passwd} and $x$ with 100% of_it. " + prose}
+        err, saved = self.call("save_paper", {"project": "demo", "session_id": sid, "title": "T", "sections": bad})
+        text = " ".join(saved["paper_problems"])
+        self.assertIn("0.77", text, "a number that isn't in the results is caught")
+        self.assertIn("invented2024", text, "a citation that isn't a verified paper is caught")
+        self.assertIn("improves", text, "an improvement claimed when every reading is against")
+        self.assertEqual(saved["version"], 2)
+        method = (Path(saved["folder"]) / "sections" / "method.tex").read_text()
+        self.assertNotIn("\\input{/etc", method, "nothing the model writes can run a LaTeX command")
+        self.assertIn("\\textbackslash{}input", method)
+        self.assertIn("citation needed", (Path(saved["folder"]) / "sections" / "abstract.tex").read_text())
+        for f in Path(saved["folder"]).rglob("*.tex"):
+            t = f.read_text()
+            self.assertEqual(t.count("{") - t.count("\\{"), t.count("}") - t.count("\\}"), f"{f.name}: braces balance")
+
     def test_every_paper_on_the_map_is_a_safe_link(self):
         works = [{"citation": 'A, B (2025). "One"', "link": "arXiv:2504.04823"},
                  {"citation": "C et al. 2024. Two", "link": "javascript:alert(1)"},
@@ -259,6 +320,7 @@ class Server(unittest.TestCase):
         self.assertEqual(len(set(avatars.FACES.values())), len(avatars.FACES))
         html = page.session_html({"question": "q", "rounds": [{"n": 1, "takes": [{"persona": "Flint (critic)"}],
                                   "discussion": [{"persona": "Nobody", "text": "t"}]}]})
+        self.assertIn("quill", avatars.FACES)
         for who in ("lexi", "sage", "flint", "tinker", "verity", "orchestrator"):
             self.assertIn(f'<use href="#av-{who}"/>', html)
         self.assertIn('class="av initial">N<', html)

@@ -76,6 +76,12 @@ FACES = {
               + _line("M18.500 28q-1-20 13.500-20t13.500 20", "#f43f5e", 2.600)
               + '<g fill="#f43f5e"><rect x="15.500" y="25" width="6" height="10" rx="3"/><rect x="42.500" y="25" width="6" height="10" rx="3"/></g>'
               + _line("M18.500 35q1 8 10 7", "#f43f5e", 2) + _dot(29.5, 42, 2.2, "#f43f5e")),
+    # a beret, a pen behind the ear: the one who writes it up
+    "quill": _person(
+        "#dbeafe", "#c68642", "#a86d32", "#1d4ed8",
+        behind='<path d="M16.500 38q-3-19 15.500-22 18.500 3 15.500 22-6 2-8.500-3V25H25v10q-2.500 5-8.500 3Z" fill="#5b3a29"/>',
+        front='<path d="M16 22q1-14 17-13 12 1 15 12-16-5-32 1Z" fill="#1e3a8a"/>' + _dot(35, 8.500, 2.200, "#1e3a8a")
+              + _eyes() + _line("M28 36q4 3 8 0") + _line("M46 26l8-13", "#92400e", 2.400) + '<path d="M54 13l3-4.500-5 2Z" fill="#fbbf24"/>'),
     "you": ('<circle cx="32" cy="32" r="32" fill="#e0e7ff"/>' + _dot(32, 24, 11.5, "#4f46e5")
             + '<path d="M8.8 54Q15 40 32 40t23.2 14a32 32 0 0 1-46.4 0Z" fill="#4f46e5"/>'),
 }
