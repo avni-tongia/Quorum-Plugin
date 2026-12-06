@@ -268,6 +268,17 @@ class Server(unittest.TestCase):
             t = f.read_text()
             self.assertEqual(t.count("{") - t.count("\\{"), t.count("}") - t.count("\\}"), f"{f.name}: braces balance")
 
+    def test_a_part_saved_later_keeps_the_parts_saved_before(self):
+        self.call("create_project", {"name": "demo", "description": "d"})
+        _, first = self.call("save_session", {"project": "demo", "record": {"question": "q", "literature": {"landscape": "L", "works": []}}})
+        sid = first["session_id"]
+        _, second = self.call("save_session", {"project": "demo", "session_id": sid, "record": {"question": "q", "rounds": [{"n": 1, "takes": [], "discussion": []}]}})
+        _, third = self.call("save_session", {"project": "demo", "session_id": sid, "record": {"question": "q", "benchmark_plan": {"applicable": False, "why_not": "w"}}})
+        _, got = self.call("get_session", {"project": "demo", "session_id": sid})
+        self.assertEqual(got["literature"]["landscape"], "L")
+        self.assertEqual(len(got["rounds"]), 1)
+        self.assertFalse(got["benchmark_plan"]["applicable"])
+
     def test_every_paper_on_the_map_is_a_safe_link(self):
         works = [{"citation": 'A, B (2025). "One"', "link": "arXiv:2504.04823"},
                  {"citation": "C et al. 2024. Two", "link": "javascript:alert(1)"},

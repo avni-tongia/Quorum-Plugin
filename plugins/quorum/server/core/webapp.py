@@ -31,6 +31,7 @@ WHO = {"literature-reviewer": "lexi", "domain-expert": "sage", "critic": "flint"
 TASKS = (("LITERATURE REVIEW", "literature"), ("INDIVIDUAL TAKE", "takes"), ("OPENING THE DISCUSSION", "discussion"),
          ("DISCUSSION TURN", "discussion"), ("PRIOR-ART CHECK", "checks"), ("BENCHMARK PLAN", "plan"),
          ("EXPERIMENT PROMPT", "approval"), ("EXPERIMENT CODE", "code"), ("PAPER DRAFT", "paper"))
+PARTS = ("literature", "discuss", "checks", "benchmark")  # parts of a session that can be run on their own
 RUN_ID = re.compile(r"^[a-f0-9]{10}$")
 MAX_BODY = 3_000_000
 SIGN_IN = ("Claude Code's command line isn't signed in. Run this once in a terminal, then try again:\n\"{binary}\" auth login")
@@ -197,16 +198,18 @@ class Translator:
         return []
 
 
-def waiting_kind(last_text: str, saved_code: bool, pending: bool = False, saved_paper: bool = False) -> str:
+def waiting_kind(last_text: str, saved_code: bool, pending: bool = False, saved_paper: bool = False, scope: str = "all") -> str:
     """What the human is being asked for. A saved session nobody has decided on is always a
     checkpoint, whatever words the Orchestrator used to say so."""
     if "Before I write the code" in last_text:
         return "code_questions"
     if saved_paper:
         return "paper"
-    if "Your call" in last_text or (pending and not saved_code):
+    if "Your call" in last_text or (pending and not saved_code and scope in ("all", "benchmark")):
         return "checkpoint"
-    return "results" if saved_code else "message"
+    if saved_code:
+        return "results"
+    return "part_done" if scope in ("literature", "discuss", "checks") else "message"
 
 
 class Run:
@@ -283,7 +286,7 @@ class Run:
         if failed:
             self._add({"k": "error", "text": SIGN_IN.format(binary=binary) if "authenticate" in failed.lower() or "login" in failed.lower() else failed[:600]})
         self.meta.update(status="error" if failed else "waiting", updated=time.time(),
-                         waiting="" if failed else waiting_kind(self.tr.last_text, self.tr.saved_code, self.tr.pending, self.tr.saved_paper))
+                         waiting="" if failed else waiting_kind(self.tr.last_text, self.tr.saved_code, self.tr.pending, self.tr.saved_paper, self.meta.get("scope", "all")))
         self._save_meta()
 
     def cancel(self):
@@ -338,15 +341,19 @@ class App:
         elif not store.load_project(project).get("reading_level"):
             store.set_reading_level(project, "familiar")
         go = str(body.get("continue", "")).strip()
+        scope = str(body.get("stage") or "all")
+        if scope != "all" and scope not in PARTS:
+            raise ValueError("Pick which part to run.")
         question = " ".join(str(body.get("question", "")).split())[:2000]
+        command = "research" if scope == "all" else scope
         if go:
             store.load_session(project, go)
             question = "(continuing)"
-            prompt = f"/quorum:research {project} continue {go}"
+            prompt = f"/quorum:research {project} continue {go}" if scope == "all" else f"/quorum:{scope} {project} {go}"
         else:
             if not question:
                 raise ValueError("Type your question.")
-            prompt = f"/quorum:research {project} {question}"
+            prompt = f"/quorum:{command} {project} {question}"
             notes = str(body.get("notes", ""))[:MAX_BODY]
             if notes.strip():
                 path = store.project_dir(project) / "notes" / f"{time.strftime('%Y%m%d-%H%M%S')}-notes.md"
@@ -357,7 +364,7 @@ class App:
         folder = self.folder / rid
         folder.mkdir(parents=True)
         run = Run(folder, {"id": rid, "project": project, "question": question, "status": "waiting", "waiting": "", "claude": "",
-                           "session": go, "created": time.time(), "updated": time.time()})
+                           "session": go, "scope": scope, "created": time.time(), "updated": time.time()})
         run._save_meta()
         with self.lock:
             self.runs[rid] = run
@@ -388,6 +395,19 @@ class App:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
         run.send(f"/quorum:results {run.meta['project']} {sid} {path}", self.binary, store.data_root())
+        return {"ok": True}
+
+    def stage(self, body: dict) -> dict:
+        """Add one more part (the discussion, the checks, the plan...) to this run's session."""
+        run, part = self.run(str(body.get("run", ""))), str(body.get("part", ""))
+        if part not in PARTS:
+            raise ValueError("Pick which part to add.")
+        sid = run.meta.get("session")
+        if not sid:
+            raise ValueError("This run has no saved session yet.")
+        run.tr.saved_code = run.tr.saved_paper = False
+        run.meta["scope"] = part
+        run.send(f"/quorum:{part} {run.meta['project']} {sid}", self.binary, store.data_root())
         return {"ok": True}
 
     def paper(self, body: dict) -> dict:
@@ -492,7 +512,7 @@ def handler(app: App, port_of):
                 if length > MAX_BODY:
                     return self._json(413, {"error": "too large"})
                 body = json.loads(self.rfile.read(length) or b"{}")
-                route = {"/api/start": app.start, "/api/reply": app.reply, "/api/results": app.results, "/api/paper": app.paper}.get(self.path)
+                route = {"/api/start": app.start, "/api/reply": app.reply, "/api/results": app.results, "/api/paper": app.paper, "/api/stage": app.stage}.get(self.path)
                 if self.path == "/api/cancel":
                     app.run(str(body.get("run", ""))).cancel()
                     return self._json(200, {"ok": True})

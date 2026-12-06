@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from core import benchmark, citations, evidence, experiment, knowledge, levels, metrics, paper, snapshot, store  # noqa: E402
 
-SERVER_INFO = {"name": "quorum-research", "version": "0.12.0"}
+SERVER_INFO = {"name": "quorum-research", "version": "0.13.0"}
 DEFAULT_PROTOCOL = "2025-06-18"
 MAX_RESULTS_FILE_BYTES = 2_000_000
 INSTRUCTIONS = (

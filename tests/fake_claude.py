@@ -7,6 +7,7 @@ import os
 import sys
 import time
 
+LITERATURE = "LANDSCAPE: Quantisation is mapped.\nWORKS:\n1. A (2025). \"One\" | arXiv:2501.00001 | did a thing | verified\n2. B (2024). \"Two\" | https://example.org/b | did another | unverified\nGAPS: no controlled test\nMAP: {\"ideas\":[{\"id\":\"I1\",\"kind\":\"method\",\"label\":\"Recovery method\",\"detail\":\"A way to recover.\",\"works\":[1]},{\"id\":\"I2\",\"kind\":\"finding\",\"label\":\"Loss finding\",\"detail\":\"What is lost.\",\"works\":[2]}],\"links\":[{\"from\":\"I1\",\"to\":\"I2\",\"relation\":\"supports\"}],\"gaps\":[{\"id\":\"G1\",\"label\":\"No controlled test\",\"detail\":\"Nobody compared them.\",\"between\":[\"I1\",\"I2\"]}]}"
 args = sys.argv[1:]
 prompt = args[args.index("-p") + 1]
 resumed = "--resume" in args
@@ -60,7 +61,7 @@ if os.environ.get("FAKE_AUTH_FAIL"):
     assistant([{"type": "text", "text": "Failed to authenticate: this login reached its time limit."}])
     emit({"type": "result", "subtype": "success", "is_error": True, "result": "Failed to authenticate: this login reached its time limit.", "total_cost_usd": 0})
 elif prompt.startswith("/quorum:research") and "continue" not in prompt:
-    agent("literature-reviewer", "LITERATURE REVIEW", "LANDSCAPE: Quantisation is mapped.\nWORKS:\n1. A (2025). \"One\" | arXiv:2501.00001 | did a thing | verified\n2. B (2024). \"Two\" | https://example.org/b | did another | unverified\nGAPS: no controlled test\nMAP: {\"ideas\":[{\"id\":\"I1\",\"kind\":\"method\",\"label\":\"Recovery method\",\"detail\":\"A way to recover.\",\"works\":[1]},{\"id\":\"I2\",\"kind\":\"finding\",\"label\":\"Loss finding\",\"detail\":\"What is lost.\",\"works\":[2]}],\"links\":[{\"from\":\"I1\",\"to\":\"I2\",\"relation\":\"supports\"}],\"gaps\":[{\"id\":\"G1\",\"label\":\"No controlled test\",\"detail\":\"Nobody compared them.\",\"between\":[\"I1\",\"I2\"]}]}", ["quantised reasoning recovery", "inference-time"])
+    agent("literature-reviewer", "LITERATURE REVIEW", LITERATURE, ["quantised reasoning recovery", "inference-time"])
     take = lambda who: f"POSITION: {who} says partly yes.\nREASONING: - first point\n- second point\nCONFIDENCE: medium"
     for kind in ("domain-expert", "critic", "experiment-designer"):
         agent(kind, "INDIVIDUAL TAKE", take(kind))
@@ -76,6 +77,16 @@ elif prompt.strip().lower().startswith("approve"):
     tool("record_decision", {"decision": {"n": 1}})
     agent("experiment-designer", "EXPERIMENT PROMPT", "# Goal ...")
     finish("Tinker: Before I write the code:\n1. Format?\n2. Compute?")
+elif prompt.startswith("/quorum:literature"):
+    agent("literature-reviewer", "LITERATURE REVIEW", LITERATURE, ["quantised reasoning recovery"])
+    tool("save_session", {"session_id": "abc12345", "citations": {"verified": 1, "total": 1}, "plan_problems": [], "graph_problems": []})
+    finish("Literature mapped. The map is on the session page. Next: /quorum:discuss.")
+elif prompt.startswith("/quorum:discuss"):
+    for kind in ("domain-expert", "critic", "experiment-designer"):
+        agent(kind, "INDIVIDUAL TAKE", f"POSITION: {kind} says partly yes.\nREASONING: - a\nCONFIDENCE: medium")
+    agent("critic", "DISCUSSION TURN", "Sage, the gap is noise.")
+    tool("save_session", {"session_id": "abc12345", "citations": {"verified": 1, "total": 1}, "plan_problems": [], "graph_problems": []})
+    finish("The panel is split on one point. Next: /quorum:checks.")
 elif prompt.startswith("/quorum:results"):
     tool("attach_results", {"matched": True, "coverage": "2 of 2 planned cells filled", "hypothesis_readings": "- **H1** Ours beats Base - code reading: **against**"})
     tool("save_session", {"session_id": "abc12345", "citations": {"verified": 1, "total": 1}, "plan_problems": [], "graph_problems": []})

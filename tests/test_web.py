@@ -115,6 +115,23 @@ class WebApp(unittest.TestCase):
         self.assertEqual(self.call("GET", "/p/..%2Fx/abc12345/paper.zip")[0], 400)
 
 
+    def test_one_part_can_be_run_alone_and_more_added_later(self):
+        status, started, _ = self.call("POST", "/api/start", {"project": "solo", "description": "About x", "question": "Which method?", "stage": "literature"})
+        self.assertEqual(status, 200, started)
+        rid = started["run"]
+        v = self.wait_for(rid, "part_done")
+        self.assertEqual(v["meta"]["scope"], "literature")
+        self.assertEqual([e["state"] for e in v["events"] if e["k"] == "agent" and e["state"] == "start"], ["start"], "only Lexi worked")
+        self.assertIn("map", [e["k"] for e in v["events"]])
+        self.assertTrue(next(e for e in v["events"] if e["k"] == "you")["text"].startswith("/quorum:literature solo Which method?"))
+        self.assertEqual(self.call("POST", "/api/stage", {"run": rid, "part": "nonsense"})[0], 400)
+        self.assertEqual(self.call("POST", "/api/stage", {"run": rid, "part": "discuss"})[0], 200)
+        v = self.wait_for(rid, "part_done")
+        self.assertEqual(v["meta"]["scope"], "discuss")
+        stages = {e["stage"] for e in v["events"] if e["k"] == "agent" and e["state"] == "start"}
+        self.assertEqual(stages, {"literature", "takes", "discussion"})
+        self.assertEqual(self.call("POST", "/api/start", {"project": "solo", "question": "q", "stage": "everything"})[0], 400)
+
     def test_asks_for_a_sign_in_when_claude_is_logged_out(self):
         os.environ["FAKE_AUTH_FAIL"] = "1"
         try:
@@ -147,6 +164,8 @@ class WaitingKind(unittest.TestCase):
         self.assertEqual(waiting_kind("Reply approve.", False, False), "message")
         self.assertEqual(waiting_kind("Before I write the code: format?", False, True), "code_questions")
         self.assertEqual(waiting_kind("Code saved.", True, False), "results")
+        self.assertEqual(waiting_kind("Mapped.", False, True, False, "literature"), "part_done", "a part run alone has nothing to approve")
+        self.assertEqual(waiting_kind("Plan saved.", False, True, False, "benchmark"), "checkpoint")
         self.assertEqual(waiting_kind("Draft saved. Your call.", True, True, True), "paper")
 
 if __name__ == "__main__":

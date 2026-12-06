@@ -196,4 +196,5 @@ Call `get_session`. Summarise where it stands: the last recommendation, any appr
 - an unanswered checkpoint → wait for the reply in step 9;
 - approved with no code yet → **Code the experiment**;
 - approved with no results → remind them how to run it and bring results back;
-- new guidance from the human → a new round, as in step 9.
+- new guidance from the human → a new round, as in step 9;
+- a session built from parts run on their own (`/quorum:literature`, `/quorum:discuss`, `/quorum:checks`, `/quorum:benchmark`) with no recommendation yet → continue from the first missing step, reusing every part already saved, and finish with the checkpoint.

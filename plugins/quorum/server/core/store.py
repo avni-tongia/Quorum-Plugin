@@ -181,7 +181,10 @@ def save_session(project: str, record: dict, session_id: Optional[str] = None) -
     merged = dict(record)
     merged.update({"id": sid, "project": project, "created": old.get("created") or _now(), "decisions": old.get("decisions", []),
                    "hypothesis_calls": old.get("hypothesis_calls", {}), "levels": old.get("levels", {})})
-    for key in ("knowledge_graph", "glossary", "reported_results", "targets"):  # a later save that omits them keeps them
+    # A later save that leaves a part out keeps it, so one part of a session (the literature, the discussion, the plan)
+    # can be run on its own and the others added afterwards without losing what is already there.
+    for key in ("knowledge_graph", "glossary", "reported_results", "targets", "literature", "rounds", "prior_art", "fact_check",
+                "recommendation", "plain_summary", "benchmark_plan", "notes_summary", "panel"):
         if not merged.get(key) and old.get(key):
             merged[key] = old[key]
     if not merged.get("question"):

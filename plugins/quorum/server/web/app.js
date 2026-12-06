@@ -9,6 +9,12 @@ var PEOPLE = {
 var STAGES = [["literature", "Literature"], ["takes", "Independent takes"], ["discussion", "Discussion"], ["checks", "Prior art & facts"], ["plan", "Benchmark plan"], ["call", "Your call"]];
 var STAGE_NAME = {literature: "Literature review", takes: "Independent takes", discussion: "Discussion", checks: "Prior art and fact-check", plan: "Benchmark plan",
   approval: "Coding-agent prompt", code: "Experiment code", paper: "Paper draft", levels: "Easier versions", work: "Working"};
+var PARTS = [["all", "The whole session", "literature, discussion, checks, a recommendation and a plan, for you to approve", "Whole session"],
+  ["literature", "Just the literature map", "prior work as a connected map, with the published numbers to beat", "Literature map"],
+  ["discuss", "Just the discussion", "independent takes, then a debate", "Discussion"],
+  ["checks", "Just the checks", "prior art on the directions, and a fact-check", "Checks"],
+  ["benchmark", "Just the benchmark plan", "the experiment, its conditions and the bars to clear", "Benchmark plan"]];
+var SCOPE_STAGES = {literature: ["literature"], discuss: ["takes", "discussion"], checks: ["checks"], benchmark: ["plan", "call"]};
 var state = {home: null, run: null, events: [], next: 0, live: "", meta: null, open: {}, sig: "", timer: null};
 var $ = function (id) { return document.getElementById(id); };
 
@@ -74,10 +80,11 @@ function bindSide() { $("newq").onclick = function () { location.hash = "#/"; };
 function newQuestion() {
   stop(); var h = state.home || {projects: [], claude: {found: true}};
   var warn = h.claude.found ? "" : '<div class="err">Claude Code wasn\'t found on this Mac. Install it from https://claude.ai/install.sh, then restart Quorum.</div>';
-  $("main").innerHTML = '<h1>What do you want to find out?</h1><p class="muted">A panel of Claude helpers will map prior work, debate it and bring you a recommendation to approve. You can watch them work.</p>' + warn +
+  $("main").innerHTML = '<h1>What are you working on?</h1><p class="muted">A panel of Claude helpers will map prior work, debate it and bring you a recommendation to approve. Grab your coffee and watch them work.</p>' + warn +
     '<div class="card"><label class="f">Project</label><input type="text" id="proj" list="projs" placeholder="a short name, e.g. quantised_reasoning" value="' + esc((h.projects[0] || {}).name || "") + '"><datalist id="projs">' +
     h.projects.map(function (p) { return '<option value="' + esc(p.name) + '">'; }).join("") + '</datalist>' +
     '<div id="about" hidden><label class="f">What is this new project about?</label><textarea id="desc" placeholder="One or two sentences"></textarea></div>' +
+    '<label class="f">What to run</label><div class="seg" id="parts">' + PARTS.map(function (x, i) { return '<label><input type="radio" name="part" value="' + x[0] + '"' + (i === 0 ? " checked" : "") + ">" + x[3] + "</label>"; }).join("") + '</div><p class="muted" id="partnote"></p>' +
     '<label class="f">Your question</label><textarea id="q" placeholder="e.g. What is the most valuable inference-time method for recovering reasoning fidelity in quantised LLMs?"></textarea>' +
     '<label class="f">Your notes (optional)</label><textarea id="notes" placeholder="Paste anything the panel should treat as given: constraints, results, what you already tried."></textarea>' +
     '<div class="row"><input type="file" id="nfile" accept=".md,.txt,text/*"><span class="muted">or load a notes file</span></div>' +
@@ -87,11 +94,13 @@ function newQuestion() {
   var names = h.projects.map(function (p) { return p.name; });
   function about() { $("about").hidden = !$("proj").value.trim() || names.indexOf($("proj").value.trim()) >= 0; }
   $("proj").oninput = about; about();
+  function note() { var v = (document.querySelector("input[name=part]:checked") || {}).value, x = PARTS.filter(function (p) { return p[0] === v; })[0]; $("partnote").textContent = x ? x[1].replace("Just the ", "Only the ") + ": " + x[2] + "." : ""; }
+  document.querySelectorAll("input[name=part]").forEach(function (r) { r.onchange = note; }); note();
   $("nfile").onchange = function () { var f = this.files[0]; if (!f) return; var r = new FileReader(); r.onload = function () { $("notes").value = r.result; }; r.readAsText(f); };
   $("go").onclick = function () {
     $("go").disabled = true; $("e").innerHTML = "";
     api("/api/start", {project: $("proj").value.trim(), description: $("desc").value, question: $("q").value, notes: $("notes").value,
-      level: (document.querySelector("input[name=lv]:checked") || {}).value}).then(function (r) { location.hash = "#/run/" + r.run; })
+      level: (document.querySelector("input[name=lv]:checked") || {}).value, stage: (document.querySelector("input[name=part]:checked") || {}).value}).then(function (r) { location.hash = "#/run/" + r.run; })
       .catch(function (e) { $("e").innerHTML = '<div class="err">' + esc(e.message) + "</div>"; $("go").disabled = false; });
   };
 }
@@ -151,10 +160,11 @@ function drawRun() {
     '<div class="row">' + (m.session ? '<a class="btn" href="/s/' + encodeURIComponent(m.project) + "/" + m.session + '">Open the full session page</a>' : "") +
     (running ? '<button class="btn" id="cancel">Stop</button>' : "") + "</div>";
   if (running) $("cancel").onclick = function () { api("/api/cancel", {run: m.id}); };
-  var chips = STAGES.map(function (s) { return '<div class="stage ' + stageState(d, s[0]) + '">' + s[1] + "</div>"; });
+  var scope = m.scope || "all", shown = STAGES.filter(function (s) { return scope === "all" || (SCOPE_STAGES[scope] || []).indexOf(s[0]) >= 0 || d.stageSeen[s[0]] != null; });
+  var chips = shown.map(function (s) { return '<div class="stage ' + stageState(d, s[0]) + '">' + s[1] + "</div>"; });
   ["approval", "code", "paper"].forEach(function (k) { if (d.stageSeen[k] != null) chips.push('<div class="stage ' + (d.order.some(function (a) { return a.stage === k && a.state === "start"; }) ? "on" : "done") + '">' + STAGE_NAME[k] + "</div>"); });
   $("stages").innerHTML = chips.join("");
-  var cast = ["lexi", "sage", "flint", "tinker", "verity"].concat(d.order.some(function (a) { return a.who === "quill"; }) ? ["quill"] : [], ["orchestrator"]).map(function (w) {
+  var cast = (scope === "all" ? ["lexi", "sage", "flint", "tinker", "verity"] : ["lexi", "sage", "flint", "tinker", "verity"].filter(function (w) { return d.order.some(function (a) { return a.who === w; }); })).concat(d.order.some(function (a) { return a.who === "quill"; }) ? ["quill"] : [], ["orchestrator"]).map(function (w) {
     var mine = d.order.filter(function (a) { return a.who === w; }), working = mine.some(function (a) { return a.state === "start"; }), done = mine.length && !working;
     if (w === "orchestrator") { working = running && !d.order.some(function (a) { return a.state === "start"; }); done = !running; }
     var p = PEOPLE[w];
@@ -340,6 +350,12 @@ function drawAct(d) {
   var last = d.last ? '<div class="body">' + md(d.last) + "</div>" : "";
   if (m.status === "error") {
     h = '<div class="act-panel"><b>Something stopped this run.</b><p class="muted">Your work so far is saved. You can send a message to carry on.</p>' + replyBox("Send") + "</div>";
+  } else if (m.waiting === "part_done") {
+    var scope = m.scope || "all", left = PARTS.filter(function (x) { return x[0] !== "all" && x[0] !== scope; });
+    h = '<div class="act-panel"><h2 style="margin-top:0">Done: ' + esc((PARTS.filter(function (x) { return x[0] === scope; })[0] || ["", "this part"])[1].toLowerCase()) + "</h2>" + last +
+      (m.session ? '<p><a class="btn" href="/s/' + encodeURIComponent(m.project) + "/" + m.session + '">Open the full session page</a></p>' : "") +
+      '<label class="f">Add another part to this session</label><div class="row">' + left.map(function (x) { return '<button class="btn" data-part="' + x[0] + '">' + x[1].replace("Just the ", "Add the ") + "</button>"; }).join("") + "</div>" +
+      '<p class="muted">Nothing here needs approving. Every part you add keeps what is already saved.</p><div id="e"></div></div>';
   } else if (m.waiting === "paper") {
     h = '<div class="act-panel"><h2 style="margin-top:0">Your paper draft</h2>' + last +
       '<label class="f">Ask Quill for changes</label><textarea id="reply" placeholder="For example: shorten the introduction, aim at a workshop paper, state the limitation about sample size"></textarea><div class="row"><button class="btn primary" id="revise">Revise the draft</button></div><div id="e"></div></div>';
@@ -376,6 +392,7 @@ function bindAct() {
   document.querySelectorAll("[data-at]").forEach(function (b) { b.onclick = function () { var t = $("reply"); t.value = (b.getAttribute("data-at") + " " + t.value).replace(/\s+$/, " "); t.focus(); }; });
   if (s) s.onclick = function () { var t = $("reply").value.trim(); if (!t) { $("e").innerHTML = '<div class="err">Type something first.</div>'; return; } say(t, s); };
   function ask(text, btn) { btn.disabled = true; api("/api/paper", {run: state.run, text: text}).then(function () { state.sig = ""; poll(); }).catch(function (e) { $("e").innerHTML = '<div class="err">' + esc(e.message) + "</div>"; btn.disabled = false; }); }
+  document.querySelectorAll("[data-part]").forEach(function (b) { b.onclick = function () { b.disabled = true; api("/api/stage", {run: state.run, part: b.getAttribute("data-part")}).then(function () { state.sig = ""; poll(); }).catch(function (e) { $("e").innerHTML = '<div class="err">' + esc(e.message) + "</div>"; b.disabled = false; }); }; });
   var nd = $("newdir"), pb = $("paperbtn"), rv = $("revise");
   if (nd) nd.onclick = function () { var t = $("reply"); t.value = "The hypothesis did not hold as stated. Say what the data does and does not rule out, then propose up to three new directions the numbers point to."; t.focus(); };
   if (pb) pb.onclick = function () { ask("", pb); };
