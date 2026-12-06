@@ -36,7 +36,7 @@ cd plugins/quorum && zip -qr ../../dist/quorum.zip .claude-plugin .mcp.json agen
 **Terminal:**
 
 ```bash
-claude plugin marketplace add avni-tongia/quorum-claude-plugin
+claude plugin marketplace add avni-tongia/Quorum-Plugin
 ```
 
 ```bash
