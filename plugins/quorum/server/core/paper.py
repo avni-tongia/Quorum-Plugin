@@ -13,7 +13,7 @@ has to be exact:
   that doesn't appear in the results, plan, reported numbers or your notes, and an
   abstract that claims an improvement while every code reading is against it.
 
-Nothing here compiles or runs anything. The draft is a zip for Overleaf.
+Nothing here compiles or runs anything. The draft is a LaTeX project and a zip, for whichever editor you use.
 """
 
 import json
@@ -302,7 +302,7 @@ def save(project: str, session_id: str, title: str, sections: dict, authors: str
         text = safe(sections.get(key, ""))
         extra = "\n\\input{tables/results}\n\n\\input{tables/hypotheses}\n" if key == "results" else ""
         files[f"sections/{key}.tex"] = f"\\section{{{label}}}\n\n{text}{extra}"
-    files["README.txt"] = ("Open in Overleaf: Menu -> New Project -> Upload Project, then choose the zip. It compiles with pdfLaTeX (the default).\n"
+    files["README.txt"] = ("Open main.tex in any LaTeX editor (for example, in Overleaf: New Project -> Upload Project, then choose the zip). It is written for pdfLaTeX.\n"
                           "main.tex is the entry point; sections/ holds the text, tables/ the code-generated tables, references.bib the verified papers cited.\n"
                           "This is a draft: read every sentence and check every claim before sharing it.\n")
     for name, content in files.items():
@@ -317,4 +317,4 @@ def save(project: str, session_id: str, title: str, sections: dict, authors: str
             z.write(out / name, name)
     return {"folder": str(out), "zip": str(archive), "version": version, "files": sorted(files), "paper_problems": problems,
             "cited": sorted(cited & known), "compiled": False,
-            "next": "Upload the zip to Overleaf (New Project, Upload Project). It was not compiled here."}
+            "next": "Open main.tex, or the zip, in your LaTeX editor. It was not compiled here."}

@@ -1,6 +1,6 @@
 ---
 name: paper
-description: Draft the research paper for a Quorum session that has results: a LaTeX project and a zip you upload to Overleaf. Numbers, tables and citations are checked by code.
+description: Draft the research paper for a Quorum session that has results: a LaTeX project and a zip, for whichever LaTeX editor you use. Numbers, tables and citations are checked by code.
 argument-hint: <project> <session-id> [venue, length or changes]
 disable-model-invocation: true
 allowed-tools: Agent Read mcp__plugin_quorum_research__get_session mcp__plugin_quorum_research__get_paper_inputs mcp__plugin_quorum_research__save_paper mcp__plugin_quorum_research__snapshot
@@ -16,7 +16,7 @@ Arguments: `$ARGUMENTS`: a project, a session id, and optionally notes (a venue,
    - **The draft** in a few lines: title, the abstract as written, and the version.
    - **What the results showed**, as a table `Hypothesis | Reading | Your call`, from `get_paper_inputs`, exactly as given.
    - **Open problems**: any `paper_problems` that remain, in plain words. Say that these sentences must be fixed or removed before the draft is shared.
-   - **How to use it**: the folder and the zip path, then: "In Overleaf choose New Project, then Upload Project, and pick the zip. It was not compiled here."
+   - **How to use it**: the folder and the zip path, then: "Open main.tex, or the zip, in your LaTeX editor (in Overleaf, New Project then Upload Project). It was not compiled here."
    - **Limits**: it is a draft; every persona is a Claude model; code checked citations and decimal numbers, not whether a sentence is a fair reading of a paper.
 6. Finish with: **Your call.** Reply with what to change and Quill will revise, or say you are done.
 

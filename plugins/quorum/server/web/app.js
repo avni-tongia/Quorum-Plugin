@@ -287,7 +287,7 @@ function paperCard(e, i) {
     (sec.abstract ? "<p>" + inl(sec.abstract) + "</p>" : "") +
     (e.problems && e.problems.length ? '<div class="err"><b>Fix before sharing</b><ul>' + e.problems.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + "</ul></div>" : '<p class="muted">✓ Every citation is a verified paper and every decimal number is traceable to your results.</p>') +
     order.filter(function (k) { return k !== "abstract" && sec[k]; }).map(function (k) { return "<details><summary>" + names[k] + "</summary>" + md(sec[k]) + "</details>"; }).join("") +
-    '<div class="row"><a class="btn primary" href="' + href + '">Download for Overleaf (.zip)</a><span class="muted">In Overleaf: New Project, then Upload Project. Not compiled here.</span></div>', false);
+    '<div class="row"><a class="btn primary" href="' + href + '">Download LaTeX project (.zip)</a><span class="muted">Open it in any LaTeX editor. Not compiled here.</span></div>', false);
 }
 
 function card(who, key, label, html, fresh) {

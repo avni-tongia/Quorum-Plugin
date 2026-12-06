@@ -124,7 +124,7 @@ TOOLS = [
           "Everything the paper writer may use for a session that has results: the verified papers with their citation keys, the plan, the results table, the hypotheses with their code readings and the human's calls, the prior-art verdicts, and any earlier draft. Fails if nothing has been measured yet.",
           {"project": PROJECT, "session_id": SESSION}, ["project", "session_id"]),
     _tool("save_paper",
-          "Build the paper draft as a LaTeX project and a zip for Overleaf. Sections are plain text with [@key] citations; code escapes them, builds the results and hypothesis tables and the bibliography from verified papers only, and reports any citation, number or claim it could not trace. Compiles nothing.",
+          "Build the paper draft as a LaTeX project and a zip. Sections are plain text with [@key] citations; code escapes them, builds the results and hypothesis tables and the bibliography from verified papers only, and reports any citation, number or claim it could not trace. Compiles nothing.",
           {"project": PROJECT, "session_id": SESSION, "title": {"type": "string"}, "authors": {"type": "string", "description": "As the human wants them shown; optional."},
            "sections": {"type": "object", "description": "{abstract, introduction, related_work, method, experiments, results, discussion, limitations, conclusion}: plain text, `- ` bullets, **bold**, [@key] citations."}},
           ["project", "session_id", "title", "sections"]),

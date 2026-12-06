@@ -1,6 +1,6 @@
 # Quorum for Claude Code
 
-A research group that runs on Claude, from question to paper. You bring a question; a panel maps prior work, debates it and recommends an experiment. **You make every decision.** When you approve, it writes the experiment code; when you bring results back, the panel weighs the real numbers, proposes a new direction if the hypothesis failed, and drafts the paper if they succeed and make meaningful contribution to the field.
+A research group that runs on Claude, from question to paper. You bring a question; a panel maps prior work, debates it and recommends an experiment. **You make every decision.** When you approve, it writes the experiment code; when you bring results back, the panel weighs the real numbers, proposes a new direction if the hypothesis failed, and, once you have settled the outcome and ask for it, drafts the paper in LaTeX.
 
 Version 0.13.0 · the plugin is in `plugins/quorum/`
 
@@ -85,7 +85,7 @@ For example, only a literature map: `/quorum:literature demo What recovers reaso
 |---|---|
 | `/quorum:code <project> <session> [format and compute]` | write or rewrite the experiment code (script or notebook) |
 | `/quorum:results <project> <session> <results.json>` | bring results back; if a hypothesis failed, the panel proposes new directions |
-| `/quorum:paper <project> <session> [notes]` | draft the paper as a LaTeX project and a zip for Overleaf |
+| `/quorum:paper <project> <session> [notes]` | draft the paper as a LaTeX project and a zip |
 
 ### Look at things and settings
 
@@ -132,7 +132,7 @@ or type `/quorum:web` in Claude. A private link opens the app.
 **Decide, with buttons.**
 - Approve, adopt one persona's view, or send it back with guidance; after results, send it back for a new direction
 - When a part is done, add another to the same session (the discussion, the checks, the plan)
-- Answer Tinker's format and compute questions, load `results.json`, then ask for the paper and download the zip for Overleaf
+- Answer Tinker's format and compute questions, load `results.json`, then ask for the paper and download the LaTeX project
 
 ### Signing in (browser app only)
 
@@ -158,7 +158,7 @@ It runs on your Claude plan: the app removes `ANTHROPIC_API_KEY` for its backgro
 4. **Recommendation:** with a benchmark plan. It stops for your call.
 5. **Code:** after approval, Tinker asks for format (script or notebook) and compute, then writes it.
 6. **Results:** you run it, bring `results.json` back, and the panel weighs it. If a hypothesis did not hold, the panel says what that rules out and proposes up to three new directions; send it back with your guidance to take one further.
-7. **Paper:** Quill drafts the sections from the verified papers and your real numbers. Code builds the tables and bibliography and checks it.
+7. **Paper:** only when you ask for it, after the back and forth is done and you have settled the outcome. Quill drafts the sections from the verified papers and your real numbers; code builds the tables and bibliography and checks it.
 
 Steps 1 to 4 can each be run alone (see **Run just one part**).
 
@@ -173,7 +173,7 @@ Steps 1 to 4 can each be run alone (see **Run just one part**).
 - Prior-art check as a table (closest work, what it already does, what is new, verdict), and tables for where the panel stands and how the recommendation compares
 
 **Paper**
-- A LaTeX project (`main.tex`, sections, results and hypothesis tables, `references.bib`) and `paper.zip`: in Overleaf choose New Project, then Upload Project
+- A LaTeX project (`main.tex`, sections, results and hypothesis tables, `references.bib`) and `paper.zip`. Open it in any LaTeX editor (in Overleaf, New Project then Upload Project)
 - Quill's prose is escaped by code, so nothing can run a LaTeX command; results tables come from your results file; the bibliography holds only papers verified by code
 - Anything it cannot trace is listed: a citation that isn't a verified paper, a decimal or percentage that isn't in your results, an abstract that claims an improvement when every reading is against
 - Negative results are written up as negative results
@@ -211,7 +211,7 @@ Created automatically the first time you use Quorum, in `~/QuorumResearch` (chan
 - A quoted number being in a paper doesn't prove it was read from the right row.
 - A "publishable" bar is a proposal, not a guarantee.
 - A discussion run without a literature review has no verified papers behind it; the personas mark any paper they name as unchecked.
-- The paper is a draft. Code checks citations and decimal numbers, not whether a sentence is a fair reading of a paper; integers and years are not checked. It is not compiled here (no LaTeX), and there is no Overleaf connector: you upload the zip yourself.
+- The paper is a draft. Code checks citations and decimal numbers, not whether a sentence is a fair reading of a paper; integers and years are not checked. It is not compiled here (no LaTeX on this machine), and there is no editor connector: you open the files in whichever LaTeX editor you use.
 - Every persona is a Claude model, so their views are less independent than real colleagues'.
 - `/quorum:metrics` reads counts from Claude Code's local logs of Quorum sessions.
 
