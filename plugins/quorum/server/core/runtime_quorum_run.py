@@ -18,12 +18,9 @@ import platform
 import random
 import time
 from pathlib import Path
+from statistics import fmean
 
 HERE = Path(__file__).resolve().parent
-
-
-def _mean(values):
-    return sum(values) / len(values)
 
 
 def _interval(values, rounds=2000):
@@ -31,7 +28,7 @@ def _interval(values, rounds=2000):
     if len(values) < 2:
         return None, None
     rng = random.Random(0)
-    means = sorted(_mean(rng.choices(values, k=len(values))) for _ in range(rounds))
+    means = sorted(fmean(rng.choices(values, k=len(values))) for _ in range(rounds))
     return means[int(0.025 * rounds)], means[int(0.975 * rounds) - 1]
 
 
@@ -98,7 +95,7 @@ class Run:
         for (b, c, item, _), row in self.rows.items():
             if (b, c) == (benchmark, condition):
                 items.setdefault(item, []).append(row["score"])
-        return {k: _mean(v) for k, v in items.items()}
+        return {k: fmean(v) for k, v in items.items()}
 
     def finish(self, deviations=(), notes=""):
         result = json.loads(json.dumps(self.template))
@@ -109,19 +106,19 @@ class Run:
                 cell["not_run_reason"] = self.skipped.get((b, c)) or "no samples recorded"
                 continue
             items = list(self._per_item(b, c).values())
-            cell["value"] = _mean(items)
+            cell["value"] = fmean(items)
             cell["ci_low"], cell["ci_high"] = _interval(items)
             cell["n"] = len(items)
             cell["seeds"] = sorted({r["seed"] for r in rows})
             for key in cell.get("compute", {}):
                 found = [r["compute"][key] for r in rows if isinstance(r["compute"].get(key), (int, float))]
-                cell["compute"][key] = _mean(found) if found else None
+                cell["compute"][key] = fmean(found) if found else None
         for comp in result.get("comparisons", []):
             a, b = self._per_item(comp["benchmark"], comp["a"]), self._per_item(comp["benchmark"], comp["b"])
             shared = sorted(set(a) & set(b))
             if shared:
                 diffs = [a[k] - b[k] for k in shared]
-                comp["effect"] = _mean(diffs)
+                comp["effect"] = fmean(diffs)
                 comp["ci_low"], comp["ci_high"] = _interval(diffs)
         result["deviations_from_plan"] = list(deviations)
         result["environment"] = {"hardware": platform.machine(), "software": f"Python {platform.python_version()}",

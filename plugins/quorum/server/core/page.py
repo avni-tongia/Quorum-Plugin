@@ -266,10 +266,6 @@ def _person(name):
     return PEOPLE.get(first.lower(), ("", "#52525b", first[:1].upper()))
 
 
-def _avatar(name) -> str:
-    return avatars.avatar(name)
-
-
 def _cast() -> str:
     """The panel, introduced once, so each face has a name and a job."""
     people = "".join(f'<div class="member">{avatars.avatar(n, "av big")}<div class="name" style="color:{c}">{n.capitalize()}</div>'
@@ -278,7 +274,7 @@ def _cast() -> str:
 
 
 def _by(name: str, label: str) -> str:
-    return f'<div class="by">{_avatar(name)}<div class="label">{label}</div></div>'
+    return f'<div class="by">{avatars.avatar(name)}<div class="label">{label}</div></div>'
 
 
 def _confidence(c) -> str:
@@ -304,7 +300,7 @@ def _take(t: dict, record: dict, key: str) -> str:
     role, colour, _ = _person(name)
     extra = "".join(_block(label, t.get(key)) for label, key in (("Sources", "sources"), ("From your notes", "notes_used"), ("Open questions", "open_questions")))
     more = f"<details><summary>Sources and open questions</summary>{extra}</details>" if extra else ""
-    return (f'<article class="card take" style="--c:{colour}"><div class="who">{_avatar(name)}<div><div class="name">{escape(str(name))}</div>'
+    return (f'<article class="card take" style="--c:{colour}"><div class="who">{avatars.avatar(name)}<div><div class="name">{escape(str(name))}</div>'
             f'<div class="role">{role}</div></div>{_confidence(t.get("confidence"))}</div>'
             f'<div class="position">{_voiced(record, key + ".position", t.get("position", ""), _lines)}</div>'
             f'{_voiced(record, key + ".reasoning", t.get("reasoning"), prose)}{more}</article>')
@@ -313,7 +309,7 @@ def _take(t: dict, record: dict, key: str) -> str:
 def _bubble(name, to, text, right: bool, record=None, key: str = "") -> str:
     colour = _person(name)[1]
     target = f' <span class="muted">→ {escape(str(to))}</span>' if to else ""
-    return (f'<div class="msg{" r" if right else ""}" style="--c:{colour}">{_avatar(name)}'
+    return (f'<div class="msg{" r" if right else ""}" style="--c:{colour}">{avatars.avatar(name)}'
             f'<div class="bubble"><span class="name">{escape(str(name))}</span>{target}{_voiced(record or {}, key, text, prose)}</div></div>')
 
 

@@ -197,11 +197,12 @@ def save_session(project: str, record: dict, session_id: Optional[str] = None) -
     return merged
 
 
-def _trash(path: Path) -> Path:
-    """Moves a project or session out of the way instead of deleting it: <data>/.trash/<time>-<name>."""
-    dest = data_root() / ".trash" / f"{datetime.datetime.now().strftime('%Y%m%d-%H%M%S')}-{path.name}"
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    path.replace(dest)
+def trash(*paths: Path, name: str) -> Path:
+    """Moves things out of the way instead of deleting them, into <data>/.trash/<time>-<name>/ where they can be got back."""
+    dest = data_root() / ".trash" / f"{datetime.datetime.now().strftime('%Y%m%d-%H%M%S')}-{name}"
+    dest.mkdir(parents=True, exist_ok=True)
+    for path in paths:
+        path.replace(dest / path.name)
     return dest
 
 
@@ -221,12 +222,9 @@ def delete_session(project: str, session_id: str) -> Path:
     """Moves a session's files (.json, .md, .html) to the trash folder."""
     path = _session_path(project, session_id)
     load_session(project, session_id)
-    folder = data_root() / ".trash" / f"{datetime.datetime.now().strftime('%Y%m%d-%H%M%S')}-{project}-{session_id}"
-    folder.mkdir(parents=True, exist_ok=True)
-    for f in path.parent.glob(f"{session_id}.*"):
-        f.replace(folder / f.name)
+    dest = trash(*path.parent.glob(f"{session_id}.*"), name=f"{project}-{session_id}")
     _write_decisions_log(project)
-    return folder
+    return dest
 
 
 def rename_project(old: str, new: str) -> dict:
@@ -250,10 +248,6 @@ def rename_project(old: str, new: str) -> dict:
         path.with_suffix(".md").write_text(snapshot.session_markdown(record))
         path.with_suffix(".html").write_text(page.session_html(record), encoding="utf-8")
     return project
-
-
-def delete_project(name: str) -> Path:
-    return _trash(project_dir(name))
 
 
 def annotate_session(project: str, session_id: str, knowledge_graph: Optional[dict] = None, glossary: Optional[list] = None,

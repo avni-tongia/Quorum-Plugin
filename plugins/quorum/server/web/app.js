@@ -79,7 +79,7 @@ function side() {
   if (state.toc.length) out += '<div class="proj">In this report</div>' + state.toc.map(function (x) { return '<button class="item" data-go="' + x[0] + '">' + x[1] + "</button>"; }).join("");
   if (!h) { $("side").innerHTML = out; bindSide(); return; }
   function row(attrs, href, title, full, sub, on) {
-    return '<div class="row' + (on ? " on" : "") + '"' + attrs + '><a class="item" href="' + href + '" title="' + esc(full) + '"><span class="t">' + esc(title) + "</span><small>" + sub + "</small></a>" + acts(["rename", "del"], "“" + title + "”") + "</div>";
+    return '<div class="srow' + (on ? " on" : "") + '"' + attrs + '><a class="item" href="' + href + '" title="' + esc(full) + '"><span class="t">' + esc(title) + "</span><small>" + sub + "</small></a>" + acts(["rename", "del"], "“" + title + "”") + "</div>";
   }
   var live = h.runs.filter(function (r) { return r.status === "running"; });
   if (live.length) out += '<div class="proj"><span class="pname">Working now</span></div>' + live.map(function (r) {
@@ -174,12 +174,11 @@ function newQuestion() {
   var project = draft.project != null ? draft.project : names.indexOf(recent) >= 0 ? recent : names[0] || "";  // "" is a new project
   function levelOf(name) { return (h.projects.filter(function (p) { return p.name === name; })[0] || {}).level || "familiar"; }
   var cast = ["lexi", "sage", "flint", "tinker", "verity", "quill"].map(function (w) {
-    return '<li style="--c:' + PEOPLE[w].c + '">' + face(w) + "<b>" + PEOPLE[w].n + "</b><small>" + PEOPLE[w].r + (w === "quill" ? "<br>after results" : "") + "</small></li>";
+    return '<li style="--c:' + PEOPLE[w].c + '">' + face(w) + "<b>" + PEOPLE[w].n + "</b><small>" + PEOPLE[w].r + "</small></li>";
   }).join("");
   $("main").innerHTML = '<div class="intake">' +
     '<header class="hello"><ul class="panel" aria-label="Your panel">' + cast + "</ul><h1>What are you working on?</h1>" +
-    "<p>Ask a research question. Your panel maps the prior work, argues it out and brings you a recommendation. " +
-    "Then you work on it together: they plan and code the experiment, you run it, you go back and forth on the results, and Quill drafts your paper the way you want it. <b>You make every call.</b></p></header>" +
+    "<p>Ask a research question. Your panel reviews the prior work, debates it and recommends an experiment. <b>You make every call.</b></p></header>" +
     (h.claude.found ? "" : '<div class="err">Claude Code wasn\'t found on this Mac. Install it from https://claude.ai/install.sh, then restart Quorum.</div>') +
     '<div class="ask"><label class="vh" for="q">Your research question</label><textarea id="q" rows="3" placeholder="Ask your research question…">' + esc(draft.q) + "</textarea>" +
     '<div class="try"><span>Try</span>' + EXAMPLES.map(function (x, i) { return '<button type="button" data-ex="' + i + '">' + x[0] + "</button>"; }).join("") + "</div></div>" +
@@ -190,7 +189,7 @@ function newQuestion() {
     '<div><label class="f" for="desc">What is it about?</label><input type="text" id="desc" placeholder="One sentence" value="' + esc(draft.desc) + '"></div></div></fieldset>' +
 
     '<fieldset><legend>How far should the panel go?</legend><div class="choices parts">' +
-    PARTS.map(function (x) { return choice("part", x[0], x[3], x[2].charAt(0).toUpperCase() + x[2].slice(1), x[0] === draft.part, x[0] === "all" ? "Recommended" : ""); }).join("") + "</div></fieldset>" +
+    PARTS.filter(function (x) { return x[0] !== "checks"; }).map(function (x) { return choice("part", x[0], x[3], x[2].charAt(0).toUpperCase() + x[2].slice(1), x[0] === draft.part, x[0] === "all" ? "Recommended" : ""); }).join("") + "</div></fieldset>" +
 
     '<fieldset><legend>How well do you know this field?</legend><div class="choices levels">' +
     LEVELS.map(function (x) { return choice("lv", x[0], x[1], x[2], x[0] === (draft.level || levelOf(project))); }).join("") + "</div></fieldset>" +

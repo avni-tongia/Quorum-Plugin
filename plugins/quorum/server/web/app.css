@@ -21,10 +21,10 @@ label.f{display:block;margin:12px 0 4px;font-weight:600;font-size:13.5px}
 .top{display:flex;align-items:center;justify-content:space-between;margin:0 0 14px}.top .brand{margin:0 6px}
 .btn.mini{display:inline-flex;align-items:center;gap:4px;padding:5px 10px;font-size:12.5px;border-radius:8px}
 .proj{display:flex;align-items:center;gap:4px;min-height:26px}.pname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.row{position:relative;border-radius:10px}.row:hover,.row.on{background:#f4f4f7}.row .item:hover{background:none}.row:hover .item,.row:focus-within .item{padding-right:60px}
+.srow{position:relative;border-radius:10px}.srow:hover,.srow.on{background:#f4f4f7}.srow .item:hover{background:none}.srow:hover .item,.srow:focus-within .item{padding-right:60px}
 .item .t{display:block;font-weight:500}
-.acts{display:none;gap:1px}.row .acts{position:absolute;right:6px;top:6px}
-.row:hover .acts,.row:focus-within .acts,.proj:hover .acts,.proj:focus-within .acts,.proj .acts{display:flex}
+.acts{display:none;gap:1px}.srow .acts{position:absolute;right:6px;top:6px}
+.srow:hover .acts,.srow:focus-within .acts,.proj:hover .acts,.proj:focus-within .acts,.proj .acts{display:flex}
 .proj .acts [data-act=rename],.proj .acts [data-act=del]{display:none}.proj:hover .acts [data-act],.proj:focus-within .acts [data-act]{display:grid}
 .acts button{width:24px;height:24px;display:grid;place-items:center;border:0;background:none;border-radius:6px;color:var(--muted);cursor:pointer;padding:0}
 .acts button:hover{background:#e6e6eb;color:var(--ink)}.acts button[data-act=del]:hover{background:#fee2e2;color:#b91c1c}

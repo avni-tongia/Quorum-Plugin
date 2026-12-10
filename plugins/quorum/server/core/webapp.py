@@ -444,14 +444,11 @@ class App:
             gone = [rid]
         else:
             self._busy(project, sid)
-            where = store.delete_session(project, sid) if sid else store.delete_project(project)
+            store.delete_session(project, sid) if sid else store.trash(store.project_dir(project), name=project)
             gone = [k for k, r in self.runs.items() if r.meta.get("project") == project and (not sid or r.meta.get("session") == sid)]
         with self.lock:
             for k in gone:
-                run = self.runs.pop(k)
-                dest = store.data_root() / ".trash" / f"{time.strftime('%Y%m%d-%H%M%S')}-run-{k}"
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                run.folder.replace(dest)
+                store.trash(self.runs.pop(k).folder, name=f"run-{k}")
         return {"ok": True}
 
     def start(self, body: dict) -> dict:
@@ -474,6 +471,8 @@ class App:
         scope = str(body.get("stage") or "all")
         if scope != "all" and scope not in PARTS:
             raise ValueError("Pick which part to run.")
+        if scope == "checks" and not go:
+            raise ValueError("The checks need a discussion to check. Start with the whole session or the discussion, then add the checks.")
         question = " ".join(str(body.get("question", "")).split())[:2000]
         command = "research" if scope == "all" else scope
         if go:
