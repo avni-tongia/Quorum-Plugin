@@ -61,24 +61,87 @@ function api(path, body) {
 function ago(t) { var s = Math.max(0, Date.now() / 1000 - t); return s < 90 ? "just now" : s < 5400 ? Math.round(s / 60) + " min ago" : s < 129600 ? Math.round(s / 3600) + " h ago" : Math.round(s / 86400) + " d ago"; }
 
 /* ---------------------------------------------------------------- side */
+var ICON = {
+  plus: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>',
+  edit: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 2.5l3 3L6 13H3v-3z"/></svg>',
+  del: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.7 8.5h5.6l.7-8.5"/></svg>'
+};
+function acts(list, label) {
+  return '<span class="acts">' + list.map(function (a) {
+    var t = {newin: "New question in " + label, rename: "Rename " + label, del: "Delete " + label}[a];
+    return '<button type="button" data-act="' + a + '" title="' + esc(t) + '" aria-label="' + esc(t) + '">' + ICON[{newin: "plus", rename: "edit", del: "del"}[a]] + "</button>";
+  }).join("") + "</span>";
+}
 function side() {
-  var h = state.home, out = '<a class="brand" href="#/">Quorum</a><button class="btn primary" style="width:100%" id="newq">+ New question</button>';
+  if (state.editing) return;  // don't redraw under someone typing a new name
+  var h = state.home, out = '<div class="top"><a class="brand" href="#/">Quorum</a><button type="button" class="btn mini" id="newp" title="Start a new project">' + ICON.plus + "Project</button></div>" +
+    '<button class="btn primary" style="width:100%" id="newq">+ New question</button>';
   if (state.toc.length) out += '<div class="proj">In this report</div>' + state.toc.map(function (x) { return '<button class="item" data-go="' + x[0] + '">' + x[1] + "</button>"; }).join("");
   if (!h) { $("side").innerHTML = out; bindSide(); return; }
+  function row(attrs, href, title, full, sub, on) {
+    return '<div class="row' + (on ? " on" : "") + '"' + attrs + '><a class="item" href="' + href + '" title="' + esc(full) + '"><span class="t">' + esc(title) + "</span><small>" + sub + "</small></a>" + acts(["rename", "del"], "“" + title + "”") + "</div>";
+  }
   var live = h.runs.filter(function (r) { return r.status === "running"; });
-  if (live.length) out += '<div class="proj">Working now</div>' + live.map(function (r) { return '<a class="item" href="#/run/' + r.id + '">' + esc(r.question.slice(0, 60)) + "<small>" + esc(r.project) + "</small></a>"; }).join("");
+  if (live.length) out += '<div class="proj"><span class="pname">Working now</span></div>' + live.map(function (r) {
+    return row(' data-p="' + esc(r.project) + '" data-s="' + esc(r.session || "") + '" data-r="' + r.id + '"', "#/run/" + r.id, r.title, r.question, esc(r.project), r.id === state.run);
+  }).join("");
   h.projects.forEach(function (p) {
-    out += '<div class="proj">' + esc(p.name) + "</div>";
+    out += '<div class="proj" data-p="' + esc(p.name) + '"><span class="pname">' + esc(p.name) + "</span>" + acts(["newin", "rename", "del"], p.name) + "</div>";
     out += p.sessions.map(function (s) {
       var run = h.runs.filter(function (r) { return r.session === s.id; })[0];
-      return '<a class="item" href="' + (run ? "#/run/" + run.id : "/s/" + encodeURIComponent(p.name) + "/" + s.id) + '">' + esc((s.question || "").slice(0, 70)) + "<small>" + esc(s.status) + " · " + ago(Date.parse(s.updated) / 1000) + "</small></a>";
-    }).join("") || '<div class="muted" style="margin-left:10px">No sessions yet</div>';
+      return row(' data-p="' + esc(p.name) + '" data-s="' + s.id + '"' + (run ? ' data-r="' + run.id + '"' : ""), run ? "#/run/" + run.id : "/s/" + encodeURIComponent(p.name) + "/" + s.id,
+        s.title, s.question, esc(s.status) + " · " + ago(Date.parse(s.updated) / 1000), run && run.id === state.run);
+    }).join("") || '<div class="muted" style="margin-left:10px">No questions yet</div>';
   });
   $("side").innerHTML = out; bindSide();
+  if (h.titling && !state.titleTimer) state.titleTimer = setTimeout(function () { state.titleTimer = null; refreshHome(); }, 4000);
+}
+function goNew(project) {
+  state.draft = blankDraft(); state.draft.project = project;
+  if (location.hash === "#/") route(); else location.hash = "#/";
 }
 function bindSide() {
-  $("newq").onclick = function () { location.hash = "#/"; };
+  $("newq").onclick = function () { if (location.hash === "#/") route(); else location.hash = "#/"; };
+  $("newp").onclick = function () { goNew(""); setTimeout(function () { var n = $("pname"); if (n) n.focus(); }, 0); };
   document.querySelectorAll("[data-go]").forEach(function (b) { b.onclick = function () { show(b.getAttribute("data-go")); }; });
+  document.querySelectorAll("#side [data-act]").forEach(function (b) {
+    b.onclick = function (e) {
+      e.preventDefault(); e.stopPropagation();
+      var box = b.closest("[data-p]"), isProj = box.classList.contains("proj"), act = b.getAttribute("data-act");
+      var who = {project: box.getAttribute("data-p"), session: box.getAttribute("data-s") || "", run: box.getAttribute("data-r") || ""};
+      if (isProj) who = {project: who.project};
+      if (act === "newin") return goNew(who.project);
+      if (act === "rename") return renameIn(box, who, isProj);
+      var name = box.querySelector(isProj ? ".pname" : ".t").textContent;
+      var msg = isProj ? "Delete the project “" + name + "” and all its questions?" : "Delete “" + name + "”?";
+      if (!confirm(msg + "\n\nIt moves to the .trash folder in your Quorum data (~/QuorumResearch/.trash), where you can get it back.")) return;
+      api("/api/delete", who).then(function () {
+        var gone = isProj ? state.meta && state.meta.project === who.project : who.run && who.run === state.run;
+        if (gone) location.hash = "#/";
+        refreshHome();
+      }).catch(function (err) { alert(err.message); });
+    };
+  });
+}
+function renameIn(box, who, isProj) {
+  var label = box.querySelector(isProj ? ".pname" : ".t"), old = label.textContent, done = false;
+  state.editing = true; box.classList.add("editing");
+  label.innerHTML = '<input type="text" class="rename" maxlength="' + (isProj ? 40 : 80) + '" aria-label="New name">';
+  var input = label.querySelector("input"); input.value = old; input.focus(); input.select();
+  input.onclick = function (e) { e.preventDefault(); e.stopPropagation(); };
+  if (isProj) input.oninput = function () { this.value = this.value.replace(/\s+/g, "_").replace(/[^A-Za-z0-9_-]/g, ""); };
+  function finish(save) {
+    if (done) return; done = true;
+    var name = input.value.trim();
+    if (!save || !name || name === old) { state.editing = false; return side(); }
+    api("/api/rename", Object.assign({name: name}, who)).then(function () {
+      state.editing = false;
+      if (isProj && state.meta && state.meta.project === who.project) state.meta.project = name;
+      refreshHome();
+    }).catch(function (err) { state.editing = false; alert(err.message); side(); });
+  }
+  input.onkeydown = function (e) { if (e.key === "Enter") { e.preventDefault(); finish(true); } if (e.key === "Escape") finish(false); };
+  input.onblur = function () { finish(true); };
 }
 function show(id) { var el = $(id); if (el) { el.open = true; el.scrollIntoView({behavior: "smooth", block: "start"}); } }
 function toc() {

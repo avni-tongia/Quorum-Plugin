@@ -145,7 +145,7 @@ def list_sessions(project: str) -> List[dict]:
             continue
         out.append(
             {"id": record.get("id"), "question": record.get("question", ""), "status": record.get("status", ""),
-             "updated": record.get("updated", ""), "rounds": len(record.get("rounds", [])), "decisions": len(record.get("decisions", []))}
+             "title": record.get("title", ""), "updated": record.get("updated", ""), "rounds": len(record.get("rounds", [])), "decisions": len(record.get("decisions", []))}
         )
     return sorted(out, key=lambda s: s["updated"], reverse=True)
 
@@ -189,10 +189,71 @@ def save_session(project: str, record: dict, session_id: Optional[str] = None) -
             merged[key] = old[key]
     if not merged.get("question"):
         merged["question"] = old.get("question", "")
+    if old.get("title"):  # a name the researcher gave stays
+        merged["title"] = old["title"]
     apply_verification(merged)
     evidence.check_numbers(merged)
     _write_session(project, merged)
     return merged
+
+
+def _trash(path: Path) -> Path:
+    """Moves a project or session out of the way instead of deleting it: <data>/.trash/<time>-<name>."""
+    dest = data_root() / ".trash" / f"{datetime.datetime.now().strftime('%Y%m%d-%H%M%S')}-{path.name}"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    path.replace(dest)
+    return dest
+
+
+def rename_session(project: str, session_id: str, title: str) -> dict:
+    """Sets the short name a session is listed under. The question itself is unchanged."""
+    title = " ".join((title or "").split())[:80]
+    if not title:
+        raise ValueError("Type a name.")
+    path = _session_path(project, session_id)
+    record = load_session(project, session_id)
+    record["title"] = title
+    _write_json(path, record)  # not _write_session: renaming is not an update to the research
+    return {"id": session_id, "title": title}
+
+
+def delete_session(project: str, session_id: str) -> Path:
+    """Moves a session's files (.json, .md, .html) to the trash folder."""
+    path = _session_path(project, session_id)
+    load_session(project, session_id)
+    folder = data_root() / ".trash" / f"{datetime.datetime.now().strftime('%Y%m%d-%H%M%S')}-{project}-{session_id}"
+    folder.mkdir(parents=True, exist_ok=True)
+    for f in path.parent.glob(f"{session_id}.*"):
+        f.replace(folder / f.name)
+    _write_decisions_log(project)
+    return folder
+
+
+def rename_project(old: str, new: str) -> dict:
+    src = project_dir(old)
+    if old == new:
+        return load_project(old)
+    dest = project_dir(new, must_exist=False)
+    if dest.exists():
+        raise ValueError(f"A project named '{new}' already exists.")
+    src.replace(dest)
+    project = json.loads((dest / "project.json").read_text())
+    project["name"] = new
+    _write_json(dest / "project.json", project)
+    for path in (dest / "sessions").glob("*.json") if (dest / "sessions").exists() else []:
+        try:
+            record = json.loads(path.read_text())
+        except (OSError, json.JSONDecodeError):
+            continue
+        record["project"] = new
+        _write_json(path, record)
+        path.with_suffix(".md").write_text(snapshot.session_markdown(record))
+        path.with_suffix(".html").write_text(page.session_html(record), encoding="utf-8")
+    return project
+
+
+def delete_project(name: str) -> Path:
+    return _trash(project_dir(name))
 
 
 def annotate_session(project: str, session_id: str, knowledge_graph: Optional[dict] = None, glossary: Optional[list] = None,

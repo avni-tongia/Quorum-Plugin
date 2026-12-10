@@ -3,6 +3,7 @@
 
 import json
 import os
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -22,6 +23,9 @@ def main() -> None:
     print(f"Quorum is running. Open: {link}\nClaude Code: {app.binary or 'NOT FOUND'}\nCtrl-C to stop.", flush=True)
     if "--no-open" not in sys.argv and sys.platform == "darwin":
         subprocess.run(["open", link], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    def stop(*_):
+        raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM, stop)  # so `kill` also removes server.json
     try:
         server.serve_forever()
     except KeyboardInterrupt:

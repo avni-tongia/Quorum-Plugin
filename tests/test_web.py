@@ -54,6 +54,32 @@ class WebApp(unittest.TestCase):
             time.sleep(0.05)
         self.fail(f"never reached {waiting}: {v['meta']}")
 
+    def test_names_renames_and_trashes_projects_and_questions(self):
+        _, started, _ = self.call("POST", "/api/start", {"project": "demo", "description": "About x", "question": "How do you stop mode collapse in fine-tuned question generators?"})
+        sid = self.wait_for(started["run"], "checkpoint")["meta"]["session"]
+        self.store.save_session("demo", {"question": "How do you stop mode collapse in fine-tuned question generators?"}, sid)  # the fake doesn't write it
+        self.assertEqual(self.webapp.short_title("How do you stop mode collapse in fine-tuned question generators?"), "Stop mode collapse in fine-tuned question…")
+        for _ in range(100):  # the fake can't write titles, so the quick one is kept and the work ends
+            _, home, _ = self.call("GET", "/api/home")
+            if not home["titling"]:
+                break
+            time.sleep(0.05)
+        self.assertEqual(home["projects"][0]["sessions"][0]["title"], "Stop mode collapse in fine-tuned question…")
+        self.assertEqual(self.call("POST", "/api/rename", {"project": "demo", "session": sid, "name": "Mode collapse"})[0], 200)
+        self.assertEqual(self.call("GET", "/api/home")[1]["projects"][0]["sessions"][0]["title"], "Mode collapse")
+        self.assertEqual(self.call("POST", "/api/rename", {"project": "demo", "name": "bad name!"})[0], 400)
+        self.assertEqual(self.call("POST", "/api/rename", {"project": "demo", "name": "renamed"})[0], 200)
+        home = self.call("GET", "/api/home")[1]
+        self.assertEqual([p["name"] for p in home["projects"]], ["renamed"])
+        self.assertEqual(home["runs"][0]["project"], "renamed")
+        self.assertEqual(self.store.load_session("renamed", sid)["title"], "Mode collapse")
+        self.assertEqual(self.call("POST", "/api/delete", {"project": "renamed", "session": sid})[0], 200)
+        home = self.call("GET", "/api/home")[1]
+        self.assertEqual((home["projects"][0]["sessions"], home["runs"]), ([], []))
+        self.assertTrue(list((Path(self.tmp.name) / ".trash").glob(f"*-renamed-{sid}/{sid}.json")), "a deleted question can be got back")
+        self.assertEqual(self.call("POST", "/api/delete", {"project": "renamed"})[0], 200)
+        self.assertEqual(self.call("GET", "/api/home")[1]["projects"], [])
+
     def test_keeps_strangers_out(self):
         self.assertEqual(self.call("GET", "/api/home", cookie=False)[0], 401)
         status, _, r = self.call("GET", f"/?t={self.app.token}", cookie=False)

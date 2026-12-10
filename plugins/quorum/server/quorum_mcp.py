@@ -10,6 +10,7 @@ only the Python standard library, so the plugin needs nothing installed.
 
 import json
 import os
+import socket
 import subprocess
 import sys
 import time
@@ -20,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from core import benchmark, citations, evidence, experiment, knowledge, levels, metrics, paper, snapshot, store  # noqa: E402
 
-SERVER_INFO = {"name": "quorum-research", "version": "0.13.1"}
+SERVER_INFO = {"name": "quorum-research", "version": "0.13.2"}
 DEFAULT_PROTOCOL = "2025-06-18"
 MAX_RESULTS_FILE_BYTES = 2_000_000
 INSTRUCTIONS = (
@@ -158,6 +159,7 @@ def _start_app() -> str:
         try:
             data = json.loads(info.read_text())
             os.kill(data["pid"], 0)
+            socket.create_connection(("127.0.0.1", data["port"]), timeout=1).close()  # a stopped server can linger as a zombie pid
             return data["link"]
         except (OSError, ValueError, KeyError):
             return ""

@@ -230,6 +230,62 @@ def waiting_kind(last_text: str, saved_code: bool, pending: bool = False, saved_
     return "part_done" if scope in ("literature", "discuss", "checks") else "message"
 
 
+LEAD = re.compile(r"^(how (do|can|should|would|does|is|are) (you|we|i|one|an?|the)?\s*|what (is|are) (the )?(most|best)?\s*|which |when (does|do|is|should) |why (does|do|is) |can (we|you|an?) |is (it|there) |should (we|i) |does |do )", re.I)
+TITLE_ASK = ("Give each research question below a short sidebar title: 2 to 5 words, Title Case, naming its core topic "
+             "and approach, no punctuation at the end, no quotes. Answer with only a JSON array of strings, one per question, "
+             "in the same order.\n\n")
+
+
+def short_title(question: str) -> str:
+    """A quick title while the real one is being written: the question without its opening words, cut to six words."""
+    words = LEAD.sub("", " ".join(str(question or "").split()).rstrip("?")).split()
+    if not words:
+        return "Untitled question"
+    text = " ".join(words[:6]) + ("…" if len(words) > 6 else "")
+    return text[0].upper() + text[1:]
+
+
+class Titles:
+    """Short, readable names for questions, written once by a small model and kept in <data>/.web/titles.json."""
+
+    def __init__(self, path: Path, binary: str):
+        self.path, self.binary, self.lock, self.busy = path, binary, threading.Lock(), False
+        try:
+            self.cache = json.loads(path.read_text())
+        except (OSError, ValueError):
+            self.cache = {}
+
+    def get(self, question: str) -> str:
+        return self.cache.get(question) or short_title(question)
+
+    def want(self, questions) -> bool:
+        """Starts writing titles for questions that have none; true while that is under way."""
+        missing = sorted({q for q in questions if q and q != "(continuing)" and q not in self.cache})
+        with self.lock:
+            if missing and not self.busy and self.binary:
+                self.busy = True
+                threading.Thread(target=self._work, args=(missing[:30],), daemon=True).start()
+            return self.busy
+
+    def _work(self, questions):
+        names = []
+        try:
+            ask = TITLE_ASK + "\n".join(f"{i + 1}. {q[:600]}" for i, q in enumerate(questions))
+            env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
+            out = subprocess.run([self.binary, "-p", ask, "--model", "haiku", "--tools", "", "--strict-mcp-config", "--no-session-persistence"],
+                                 capture_output=True, text=True, timeout=90, env=env, stdin=subprocess.DEVNULL, cwd=str(self.path.parent)).stdout
+            found = re.search(r"\[.*\]", out, re.S)
+            names = json.loads(found.group(0)) if found else []
+        except (OSError, ValueError, subprocess.SubprocessError):
+            pass
+        with self.lock:
+            for i, q in enumerate(questions):  # a question the model didn't name keeps the quick title, so this never loops
+                name = " ".join(str(names[i]).split()).strip("\"'.")[:60] if i < len(names) and isinstance(names[i], str) else ""
+                self.cache[q] = name or short_title(q)
+            self.path.write_text(json.dumps(self.cache, indent=1, ensure_ascii=False))
+            self.busy = False
+
+
 class Run:
     def __init__(self, folder: Path, meta: dict):
         self.folder, self.meta = folder, meta
@@ -337,6 +393,7 @@ class App:
             if data.get("status") == "running":  # the server stopped mid-run
                 data.update(status="error", waiting="")
             self.runs[data["id"]] = Run(meta.parent, data)
+        self.titles = Titles(self.folder.parent / "titles.json", self.binary)
 
     # ---- actions
     def home(self) -> dict:
@@ -344,9 +401,58 @@ class App:
         for p in store.list_projects():
             sessions = store.list_sessions(p["name"])
             projects.append({"name": p["name"], "description": p.get("description", ""), "level": store.load_project(p["name"]).get("reading_level", ""),
-                             "sessions": [{k: s.get(k) for k in ("id", "question", "status", "updated", "rounds")} for s in sessions]})
-        runs = sorted((r.meta for r in self.runs.values()), key=lambda m: -m.get("updated", 0))
-        return {"projects": projects, "runs": runs[:40], "claude": {"found": bool(self.binary), "path": self.binary}}
+                             "sessions": [{**{k: s.get(k) for k in ("id", "question", "status", "updated", "rounds")},
+                                           "title": s.get("title") or self.titles.get(s.get("question", ""))} for s in sessions]})
+        runs = sorted((r.meta for r in self.runs.values()), key=lambda m: -m.get("updated", 0))[:40]
+        runs = [{**m, "title": m.get("title") or self.titles.get(m.get("question", ""))} for m in runs]
+        titling = self.titles.want([s["question"] for p in projects for s in p["sessions"]] + [m.get("question", "") for m in runs])
+        return {"projects": projects, "runs": runs, "titling": titling, "claude": {"found": bool(self.binary), "path": self.binary}}
+
+    def _busy(self, project: str, sid: str = ""):
+        for r in self.runs.values():
+            if r.meta.get("project") == project and (not sid or r.meta.get("session") == sid) and r.meta.get("status") == "running":
+                raise ValueError("The panel is still working on this. Wait for it to finish, or stop it first.")
+
+    def rename(self, body: dict) -> dict:
+        """Renames a project (its folder) or gives a session a new short name."""
+        project, sid, name = str(body.get("project", "")), str(body.get("session", "")), str(body.get("name", "")).strip()
+        if sid:
+            return store.rename_session(project, sid, name)
+        if body.get("run") and not sid:  # a run with nothing saved yet: only the app knows it
+            run = self.run(str(body["run"]))
+            run.meta["title"] = " ".join(name.split())[:80] or run.meta.get("title", "")
+            run._save_meta()
+            return {"ok": True}
+        name = re.sub(r"\s+", "_", name)
+        if not store.NAME_RE.match(name):
+            raise ValueError("Project names use letters, digits, '_' or '-', up to 40 characters.")
+        self._busy(project)
+        result = store.rename_project(project, name)
+        for r in self.runs.values():
+            if r.meta.get("project") == project:
+                r.meta["project"] = name
+                r._save_meta()
+        return result
+
+    def delete(self, body: dict) -> dict:
+        """Moves a project or a session to <data>/.trash; the runs that showed it leave the list."""
+        project, sid, rid = str(body.get("project", "")), str(body.get("session", "")), str(body.get("run", ""))
+        if rid and not sid:
+            run = self.run(rid)
+            if run.meta.get("status") == "running":
+                raise ValueError("The panel is still working on this. Stop it first.")
+            gone = [rid]
+        else:
+            self._busy(project, sid)
+            where = store.delete_session(project, sid) if sid else store.delete_project(project)
+            gone = [k for k, r in self.runs.items() if r.meta.get("project") == project and (not sid or r.meta.get("session") == sid)]
+        with self.lock:
+            for k in gone:
+                run = self.runs.pop(k)
+                dest = store.data_root() / ".trash" / f"{time.strftime('%Y%m%d-%H%M%S')}-run-{k}"
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                run.folder.replace(dest)
+        return {"ok": True}
 
     def start(self, body: dict) -> dict:
         if not self.binary:
@@ -544,7 +650,8 @@ def handler(app: App, port_of):
                 if length > MAX_BODY:
                     return self._json(413, {"error": "too large"})
                 body = json.loads(self.rfile.read(length) or b"{}")
-                route = {"/api/start": app.start, "/api/reply": app.reply, "/api/results": app.results, "/api/paper": app.paper, "/api/stage": app.stage}.get(self.path)
+                route = {"/api/start": app.start, "/api/reply": app.reply, "/api/results": app.results, "/api/paper": app.paper, "/api/stage": app.stage,
+                         "/api/rename": app.rename, "/api/delete": app.delete}.get(self.path)
                 if self.path == "/api/cancel":
                     app.run(str(body.get("run", ""))).cancel()
                     return self._json(200, {"ok": True})

@@ -18,6 +18,18 @@ label.f{display:block;margin:12px 0 4px;font-weight:600;font-size:13.5px}
 .proj{margin:14px 0 4px 6px;font-size:12px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
 .item{display:block;width:100%;border:0;background:none;text-align:left;padding:7px 10px;border-radius:10px;color:inherit;text-decoration:none;font-size:13.5px;line-height:1.35;cursor:pointer}.item:hover,.item.on{background:#f4f4f7}
 .item small{display:block;color:var(--muted)}
+.top{display:flex;align-items:center;justify-content:space-between;margin:0 0 14px}.top .brand{margin:0 6px}
+.btn.mini{display:inline-flex;align-items:center;gap:4px;padding:5px 10px;font-size:12.5px;border-radius:8px}
+.proj{display:flex;align-items:center;gap:4px;min-height:26px}.pname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row{position:relative;border-radius:10px}.row:hover,.row.on{background:#f4f4f7}.row .item:hover{background:none}.row:hover .item,.row:focus-within .item{padding-right:60px}
+.item .t{display:block;font-weight:500}
+.acts{display:none;gap:1px}.row .acts{position:absolute;right:6px;top:6px}
+.row:hover .acts,.row:focus-within .acts,.proj:hover .acts,.proj:focus-within .acts,.proj .acts{display:flex}
+.proj .acts [data-act=rename],.proj .acts [data-act=del]{display:none}.proj:hover .acts [data-act],.proj:focus-within .acts [data-act]{display:grid}
+.acts button{width:24px;height:24px;display:grid;place-items:center;border:0;background:none;border-radius:6px;color:var(--muted);cursor:pointer;padding:0}
+.acts button:hover{background:#e6e6eb;color:var(--ink)}.acts button[data-act=del]:hover{background:#fee2e2;color:#b91c1c}
+.acts svg,.btn.mini svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.editing .acts{display:none}.editing .item{padding-right:10px}input.rename{padding:3px 7px;font-size:13px;border-radius:7px;text-transform:none;letter-spacing:0;font-weight:500;color:var(--ink)}
 /* faces */
 .face{width:46px;height:46px;border-radius:50%;display:block}.face.s{width:30px;height:30px}
 /* stages */

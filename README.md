@@ -2,7 +2,7 @@
 
 A research group that runs on Claude, from question to paper. You bring a question; a panel maps prior work, debates it and recommends an experiment. **You make every decision.** When you approve, it writes the experiment code; when you bring results back, the panel weighs the real numbers, proposes a new direction if the hypothesis failed, and, once you have settled the outcome and ask for it, drafts the paper in LaTeX.
 
-Version 0.13.1 · the plugin is in `plugins/quorum/`
+Version 0.13.2 · the plugin is in `plugins/quorum/`
 
 ## The panel
 
