@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from core import benchmark, citations, evidence, experiment, knowledge, levels, metrics, paper, snapshot, store  # noqa: E402
 
-SERVER_INFO = {"name": "quorum-research", "version": "0.13.0"}
+SERVER_INFO = {"name": "quorum-research", "version": "0.13.1"}
 DEFAULT_PROTOCOL = "2025-06-18"
 MAX_RESULTS_FILE_BYTES = 2_000_000
 INSTRUCTIONS = (
@@ -177,13 +177,14 @@ def _start_app() -> str:
 
 def _open_in_browser(path) -> bool:
     """Opens a local page or link. Its output is discarded: stdout belongs to the MCP protocol."""
+    if os.environ.get("QUORUM_NO_OPEN"):
+        return False
     command = {"darwin": ["open"], "linux": ["xdg-open"]}.get(sys.platform)
     try:
         if command:
             return subprocess.run(command + [str(path)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                   stderr=subprocess.DEVNULL, timeout=15).returncode == 0
         if sys.platform == "win32":
-            import os
             os.startfile(str(path))
             return True
     except (OSError, subprocess.TimeoutExpired):

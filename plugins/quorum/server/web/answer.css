@@ -1,0 +1,12 @@
+/* The answer box on a session page. Scoped to #act so it leaves the report's own styles alone. */
+#act{border:2px solid #111827;border-radius:18px;padding:14px 22px;background:#fcfcfd}
+#act button,#act input,#act select,#act textarea{font:inherit}
+#act textarea,#act select{width:100%;border:1px solid #d8d8df;border-radius:10px;padding:9px 12px;background:#fff}#act textarea{min-height:90px;resize:vertical}
+#act .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:10px 0}#act .row select{width:auto}
+#act label.f{display:block;margin:12px 0 4px;font-weight:600;font-size:13.5px}
+#act .btn,#act .chips button{border:1px solid #d8d8df;background:#fff;border-radius:10px;padding:8px 14px;cursor:pointer;font-weight:600}
+#act .chips button{border-radius:99px;padding:4px 12px;font-weight:400}
+#act .btn.primary{background:#111827;border-color:#111827;color:#fff}#act .btn.green{background:#15803d;border-color:#15803d;color:#fff}#act .btn:disabled{opacity:.5;cursor:default}
+#act .seg{display:flex;gap:8px;flex-wrap:wrap;background:none;padding:0;border-radius:0}#act .seg label{border:1px solid #d8d8df;border-radius:10px;padding:8px 14px}#act .seg input{width:auto;margin-right:6px}
+#act .err{border:1px solid #fecaca;background:#fef2f2;border-radius:14px;padding:12px 16px;margin:14px 0;white-space:pre-wrap}
+#act .rbox{margin:14px 0;border:1px dashed #c9c9d1;border-radius:12px;padding:8px 14px;background:#fafafb}

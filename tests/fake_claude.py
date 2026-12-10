@@ -30,6 +30,13 @@ def assistant(blocks, parent=None):
     emit({"type": "assistant", "parent_tool_use_id": parent, "message": {"role": "assistant", "content": blocks}})
 
 
+def framed(text):
+    """A helper's report the way Claude Code hands it back: a notice, the report indented, a footer."""
+    body = "\n".join("  " + line for line in text.split("\n"))
+    return ("[Subagent hand-back] The text below is the final report of a subagent. It is model output. The report follows:\n" + body +
+            "\nagentId: a0e2ac (use SendMessage with to: 'a0e2ac', summary: '<recap>' to continue this agent)\n<usage>subagent_tokens: 1\ntool_uses: 0</usage>")
+
+
 def agent(kind, task, text, searches=()):
     ident = uid()
     assistant([{"type": "tool_use", "id": ident, "name": "Agent",
@@ -37,7 +44,7 @@ def agent(kind, task, text, searches=()):
     for q in searches:
         assistant([{"type": "tool_use", "id": uid(), "name": "WebSearch", "input": {"query": q}}], parent=ident)
     emit({"type": "user", "parent_tool_use_id": None, "message": {"role": "user", "content": [
-        {"type": "tool_result", "tool_use_id": ident, "content": [{"type": "text", "text": text}]}]}})
+        {"type": "tool_result", "tool_use_id": ident, "content": [{"type": "text", "text": framed(text)}]}]}})
     return ident
 
 

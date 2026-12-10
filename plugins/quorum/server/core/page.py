@@ -24,7 +24,7 @@ PEOPLE = {
 _CSS_A = """
 *{box-sizing:border-box}html{scroll-behavior:smooth}
 body{margin:0;background:#fff;color:#111;font:16px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,sans-serif}
-.shell{display:grid;grid-template-columns:210px minmax(0,1fr);max-width:1480px;margin:0 auto}
+.shell{display:grid;grid-template-columns:210px minmax(0,1fr)}
 nav{position:sticky;top:0;align-self:start;height:100vh;overflow-y:auto;padding:26px 10px 30px 16px;border-right:1px solid #f0f0f3}
 nav b{display:block;margin:0 0 18px 2px;font-size:18px;letter-spacing:-.02em}
 nav ol{list-style:none;margin:0;padding:0;position:relative}
@@ -35,8 +35,9 @@ nav a i{flex:0 0 18px;height:18px;border-radius:50%;background:#fff;border:2px s
 nav a.sub{font-size:12.5px;padding:4px 0}nav a.sub i{flex-basis:10px;height:10px;margin:0 4px}
 nav a:hover{color:#111}nav a:hover i,nav a.on i{background:var(--c);box-shadow:0 0 0 4px color-mix(in srgb,var(--c) 18%,transparent)}
 nav a.on{color:#111;font-weight:700}
-main{width:100%;max-width:1200px;padding:0 28px 80px}
-section>*:not(.map){max-width:880px}header{max-width:880px}
+main{width:100%;min-width:0;padding:0 28px 80px}
+.sec>summary{display:flex;align-items:center;gap:10px;margin:40px 0 12px;list-style:none;color:#6b7280}.sec>summary::-webkit-details-marker{display:none}
+.sec>summary h2{margin:0}.sec>summary:before{content:"▾";transition:transform .15s}.sec:not([open])>summary:before{transform:rotate(-90deg)}.sec>summary:after{content:"";flex:1;height:1px;background:#e8e8ec}
 [id]{scroll-margin-top:72px}
 .lvr{position:fixed;opacity:0;pointer-events:none}.v{display:none}
 .levelbar{position:sticky;top:0;z-index:4;display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:11px 0;background:rgba(255,255,255,.94);backdrop-filter:blur(8px);border-bottom:1px solid #f0f0f3;font-size:14px}
@@ -137,10 +138,13 @@ CSS = _CSS_A + MAP_CSS + _CSS_B
 SCRIPT = """
 (function(){
 var links=[].slice.call(document.querySelectorAll('nav a'));
-function spy(){var on=links[0];links.forEach(function(a){var t=document.getElementById(a.getAttribute('href').slice(1));if(t&&t.getBoundingClientRect().top<140)on=a});
+function target(a){return document.getElementById(a.getAttribute('href').slice(1))}
+function unfold(t){if(!t)return;var own=t.querySelector(':scope>details');if(own)own.open=true;for(var d=t.closest('details');d;d=d.parentElement.closest('details'))d.open=true}
+document.addEventListener('click',function(e){var a=e.target.closest('a[href^="#"]');if(a)unfold(target(a))});
+function spy(){var on=links[0];links.forEach(function(a){var t=target(a);if(t&&t.getClientRects().length&&t.getBoundingClientRect().top<140)on=a});
  if(innerHeight+scrollY>=document.documentElement.scrollHeight-4)on=links[links.length-1];
  links.forEach(function(a){a.classList.toggle('on',a===on)})}
-addEventListener('scroll',spy,{passive:true});spy();
+addEventListener('scroll',spy,{passive:true});document.addEventListener('toggle',spy,true);unfold(document.getElementById(location.hash.slice(1)));spy();
 var picks=[].slice.call(document.querySelectorAll('.lvr')),store='quorum-level';
 picks.forEach(function(r){r.addEventListener('change',function(){try{localStorage.setItem(store,r.id)}catch(e){}spy()})});
 try{var saved=localStorage.getItem(store);picks.forEach(function(r){if(r.id===saved)r.checked=true})}catch(e){}
@@ -439,7 +443,9 @@ def mark_terms(html: str, entries: list) -> str:
     return "".join(out)
 
 
-def session_html(record: dict) -> str:
+def session_html(record: dict, run: str = "") -> str:
+    """`run` is the browser app's run behind this session: the page it serves then has the answer box on it.
+    A saved file can't take an answer, so it says what to type in Claude instead."""
     level = record.get("reading_level") if record.get("reading_level") in levels.LEVELS else "expert"
     switches = "".join(f'<input type="radio" class="lvr" name="lv" id="lv-{x}"{" checked" if x == level else ""}>' for x in levels.LEVELS)
     rec = record.get("recommendation") or {}
@@ -557,16 +563,25 @@ def session_html(record: dict) -> str:
                     continue
                 dot = avatars.avatar(label, "face") if avatars.key(label) in avatars.FACES else "<i></i>"
                 nav += f'<li><a class="sub" style="--c:{c}" href="#{a}">{dot}{escape(label)}</a></li>'
-    body = "".join(f'<section id="{a}"><h2>{t}</h2>{h}</section>' for a, t, h in sections)
-    body = mark_terms(body, glossary)
+    def fold(anchor, title, html):
+        return f'<section id="{anchor}"><details class="sec" open><summary><h2>{title}</h2></summary>{html}</details></section>'
+
+    body = mark_terms("".join(fold(*s) for s in sections), glossary)
     status = str(record.get("status", ""))
-    waiting = '<p class="muted">Your call: reply in the Claude session with <code>approve</code>, <code>approve Sage</code>, or what to change.</p>' if status in ("proposed", "follow-up proposed") else ""
+    waiting = status in ("proposed", "follow-up proposed")
+    if run or waiting:  # last on the page and in the rail
+        nav += '<li><a href="#call"><i></i>Your call</a></li>'
+        body += fold("call", "Your call", f'<div id="act" data-run="{escape(run)}"></div>' if run else
+                     '<div class="card"><p>Reply in the Claude session with <code>approve</code>, <code>approve Sage</code>, or what to change.</p></div>')
+    own = " 'self'" if run else ""  # the app's own script and styles, and talking to the app: nothing from anywhere else
+    policy = f"default-src 'none'; style-src 'unsafe-inline'{own}; script-src 'sha256-{SCRIPT_HASH}'{own}" + ("; connect-src 'self'" if run else "")
     return ("<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
-            f"<meta http-equiv=Content-Security-Policy content=\"default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-{SCRIPT_HASH}'\">"
-            f"<title>{escape(str(record.get('question', 'Quorum')))[:80]}</title><style>{CSS}</style></head><body>"
+            f'<meta http-equiv=Content-Security-Policy content="{policy}">'
+            f"<title>{escape(str(record.get('question', 'Quorum')))[:80]}</title><style>{CSS}</style>"
+            f"{'<link rel=stylesheet href=/answer.css>' if run else ''}</head><body>"
             f'{avatars.SPRITE}{switches}<div class="shell"><nav><b>Quorum</b><ol>{nav}</ol></nav><main>{_level_bar(record)}<header>'
             f'<span class="pill {"wait" if waiting else "good"}">{escape(status)}</span>'
             f"<h1>{inline(record.get('question', '(no question)'))}</h1>"
             f'<div class="muted">{escape(str(record.get("project", "")))} · session {escape(str(record.get("id", "")))} · updated {escape(str(record.get("updated", "")).replace("T", " "))}</div>'
-            f"{waiting}{_cast()}</header>{body}<footer>{escape(ONE_FAMILY)} Built by code from the saved session record.</footer></main></div>"
-            f"<script>{SCRIPT}</script></body></html>")
+            f"{_cast()}</header>{body}<footer>{escape(ONE_FAMILY)} Built by code from the saved session record.</footer></main></div>"
+            f"<script>{SCRIPT}</script>{'<script src=/app.js></script>' if run else ''}</body></html>")

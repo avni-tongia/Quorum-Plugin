@@ -51,6 +51,23 @@ def _short(name: str) -> str:
     return name.split("__")[-1] if name.startswith("mcp__") else name
 
 
+# What Claude Code wraps around a helper's report. None of it is for the reader.
+HANDBACK = re.compile(r"\A\[Subagent hand-back\].*?The report follows:\n", re.S)
+FOOTER = re.compile(r"\n?agentId: \S+ \((?:use SendMessage)[^\n]*(?:\s*<usage>.*?</usage>)?\s*\Z", re.S)
+
+
+def report_text(text: str) -> str:
+    """A helper's own words. "" when there are none: the receipt for a helper sent to the background."""
+    text = str(text or "")
+    if text.startswith("Async agent launched successfully"):
+        return ""
+    framed = HANDBACK.match(text)
+    if framed:
+        text = text[framed.end():]
+    text = FOOTER.sub("", text)
+    return re.sub(r"(?m)^  ", "", text) if framed else text  # the report itself arrives indented
+
+
 def literature_map(text: str) -> dict:
     """Lexi's review -> the drawn map. Her WORKS lines and her MAP (a JSON object) become the same
     graph the session page draws. Returns {} when the MAP isn't usable, so the page just skips it."""
@@ -159,6 +176,7 @@ class Translator:
         text = "\n".join(x.get("text", "") for x in content if isinstance(x, dict)) if isinstance(content, list) else str(content or "")
         if ident in self.agents and parent is None:
             a = self.agents[ident]
+            text = report_text(text)
             done = [{"k": "agent", "state": "done", "id": ident, "who": a["who"], "task": a["task"], "stage": a["stage"],
                      "text": text, "failed": bool(b.get("is_error"))}]
             if a["stage"] == "literature" and not b.get("is_error"):
@@ -221,9 +239,12 @@ class Run:
         if path.exists():
             for line in path.read_text().splitlines():
                 try:
-                    self.events.append(json.loads(line))
+                    event = json.loads(line)
                 except ValueError:
-                    pass
+                    continue
+                if event.get("k") == "agent" and event.get("state") == "done":  # logs saved before this was cleaned
+                    event["text"] = report_text(event.get("text"))
+                self.events.append(event)
 
     @property
     def id(self) -> str:
@@ -253,6 +274,9 @@ class Run:
         if self.meta.get("claude"):
             cmd += ["--resume", self.meta["claude"]]
         env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}  # use your plan, not an API key
+        # helpers must answer in place: a background one returns only a launch receipt
+        env["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"] = "1"
+        env["QUORUM_NO_OPEN"] = "1"  # this app shows the report; don't open a second copy that can't take an answer
         ended, failed = False, ""
         try:
             self.proc = subprocess.Popen(cmd, cwd=str(data_root), env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
@@ -429,7 +453,12 @@ class App:
 
     def session_page(self, project: str, sid: str) -> bytes:
         path = store.session_page(project, sid)
-        return path.read_bytes().replace(b"<nav><b>Quorum</b>", b'<nav><b><a href="/" style="color:inherit;text-decoration:none">\xe2\x86\x90 Quorum</a></b>', 1)
+        html = path.read_bytes()
+        runs = [r.meta for r in self.runs.values() if r.meta.get("project") == project and r.meta.get("session") == sid]
+        if runs:  # shown, not saved: this copy has the answer box, which only works through this app
+            rid = max(runs, key=lambda m: m.get("updated", 0))["id"]
+            html = page.session_html(store.load_session(project, sid), rid).encode()
+        return html.replace(b"<nav><b>Quorum</b>", b'<nav><b><a href="/" style="color:inherit;text-decoration:none">\xe2\x86\x90 Quorum</a></b>', 1)
 
 
 def handler(app: App, port_of):
@@ -487,7 +516,7 @@ def handler(app: App, port_of):
             try:
                 if url.path == "/":
                     return self._send(200, (WEB / "app.html").read_bytes())
-                if url.path in ("/app.js", "/app.css"):
+                if url.path in ("/app.js", "/app.css", "/answer.css"):
                     return self._send(200, (WEB / url.path[1:]).read_bytes(), "text/javascript" if url.path.endswith("js") else "text/css")
                 if url.path == "/map.css":
                     return self._send(200, page.MAP_CSS.encode(), "text/css")
@@ -501,7 +530,8 @@ def handler(app: App, port_of):
                     return self._send(200, app.paper_zip(parts[1], parts[2]), "application/zip",
                                       extra={"Content-Disposition": f'attachment; filename="{parts[1]}-{parts[2]}-paper.zip"'})
                 if parts[0] == "s" and len(parts) == 3:
-                    return self._send(200, app.session_page(parts[1], parts[2]), csp=False)
+                    # its own policy is in the page; the header only stops another page framing its Approve button
+                    return self._send(200, app.session_page(parts[1], parts[2]), csp=False, extra={"Content-Security-Policy": "frame-ancestors 'none'"})
             except (ValueError, KeyError, OSError) as e:
                 return self._json(400, {"error": str(e)})
             self._json(404, {"error": "not found"})

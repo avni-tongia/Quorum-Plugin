@@ -81,6 +81,9 @@ class WebApp(unittest.TestCase):
         self.assertIn('class="graph"', drawn[0]["html"])
         self.assertIn("https://arxiv.org/abs/2501.00001", drawn[0]["html"])
         self.assertEqual(v["meta"]["session"], "abc12345")
+        said = " ".join(e["text"] for e in v["events"] if e["k"] == "agent" and e["state"] == "done")
+        for log in ("Subagent hand-back", "agentId", "<usage>"):
+            self.assertNotIn(log, said, "Claude Code's own wrapping never reaches the page")
         self.assertNotIn("approved", kinds, "nothing is approved until the human says so")
         self.assertEqual(self.store.load_project("demo")["reading_level"], "newcomer")
         self.assertTrue(list((Path(self.tmp.name) / "demo" / "notes").glob("*-notes.md")))
@@ -157,10 +160,44 @@ class WebApp(unittest.TestCase):
         status, page, r = self.call("GET", f"/s/p/{sid}")
         self.assertEqual(status, 200)
         self.assertIn(b"Quorum</a>", page)
-        self.assertIsNone(r.getheader("Content-Security-Policy"), "a session page keeps its own policy")
+        self.assertEqual(r.getheader("Content-Security-Policy"), "frame-ancestors 'none'", "a session page keeps its own policy")
+        self.store.save_session("p", {"question": "Q?", "recommendation": {"summary": "Do x."}}, sid)
+        saved = self.call("GET", f"/s/p/{sid}")[1].decode()
+        self.assertIn('<a href="#call">', saved, "your call is in the left rail")
+        self.assertIn('<details class="sec" open>', saved, "sections fold")
+        self.assertIn("Reply in the Claude session", saved)
+        self.app.runs["abcdefabcd"] = self.webapp.Run(Path(self.tmp.name), {"id": "abcdefabcd", "project": "p", "session": sid, "updated": 1})
+        saved = self.call("GET", f"/s/p/{sid}")[1].decode()
+        self.assertIn('<div id="act" data-run="abcdefabcd">', saved, "with a run behind it, the answer box is on this page")
+        self.assertIn("<script src=/app.js>", saved)
+        self.assertIn("connect-src 'self'", saved)
+        self.assertNotIn("Reply in the Claude session", saved)
+        self.assertNotIn("app.js", self.store.session_page("p", sid).read_text(), "the saved file stays self-contained")
+        self.assertIn(b"#act", self.call("GET", "/answer.css")[1])
+        del self.app.runs["abcdefabcd"]
         self.assertEqual(self.call("GET", "/s/p/../../x")[0] in (400, 404), True)
         self.assertIn(b"svg", self.call("GET", "/avatars.svg")[1])
         self.assertIn("Content-Security-Policy", dict(self.call("GET", "/")[2].getheaders()))
+
+
+class NoOpen(unittest.TestCase):
+    def test_the_browser_app_stops_pages_opening_by_themselves(self):
+        from quorum_mcp import _open_in_browser
+        os.environ["QUORUM_NO_OPEN"] = "1"
+        try:
+            self.assertFalse(_open_in_browser("/nowhere.html"))
+        finally:
+            del os.environ["QUORUM_NO_OPEN"]
+
+
+class ReportText(unittest.TestCase):
+    def test_only_the_helpers_own_words_are_kept(self):
+        from core.webapp import report_text
+        self.assertEqual(report_text("Async agent launched successfully. (internal metadata)\nagentId: a1"), "")
+        wrapped = ("[Subagent hand-back] Model output. The report follows:\n  POSITION: yes\n  - one\n    - nested\n"
+                   "agentId: a0e (use SendMessage with to: 'a0e', summary: 'x' to continue this agent)\n<usage>subagent_tokens: 6\ntool_uses: 0</usage>")
+        self.assertEqual(report_text(wrapped), "POSITION: yes\n- one\n  - nested")
+        self.assertEqual(report_text("  an indented line\nagentId is a column"), "  an indented line\nagentId is a column")
 
 
 class WaitingKind(unittest.TestCase):

@@ -15,7 +15,8 @@ var PARTS = [["all", "The whole session", "literature, discussion, checks, a rec
   ["checks", "Just the checks", "prior art on the directions, and a fact-check", "Checks"],
   ["benchmark", "Just the benchmark plan", "the experiment, its conditions and the bars to clear", "Benchmark plan"]];
 var SCOPE_STAGES = {literature: ["literature"], discuss: ["takes", "discussion"], checks: ["checks"], benchmark: ["plan", "call"]};
-var state = {home: null, run: null, events: [], next: 0, live: "", meta: null, open: {}, sig: "", timer: null};
+var state = {home: null, run: null, events: [], next: 0, meta: null, open: {}, closed: {}, toc: [], sig: "", timer: null, draft: blankDraft()};
+function blankDraft() { return {q: "", notes: "", name: "", desc: "", project: null, part: "all", level: ""}; }
 var $ = function (id) { return document.getElementById(id); };
 
 function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]; }); }
@@ -62,6 +63,7 @@ function ago(t) { var s = Math.max(0, Date.now() / 1000 - t); return s < 90 ? "j
 /* ---------------------------------------------------------------- side */
 function side() {
   var h = state.home, out = '<a class="brand" href="#/">Quorum</a><button class="btn primary" style="width:100%" id="newq">+ New question</button>';
+  if (state.toc.length) out += '<div class="proj">In this report</div>' + state.toc.map(function (x) { return '<button class="item" data-go="' + x[0] + '">' + x[1] + "</button>"; }).join("");
   if (!h) { $("side").innerHTML = out; bindSide(); return; }
   var live = h.runs.filter(function (r) { return r.status === "running"; });
   if (live.length) out += '<div class="proj">Working now</div>' + live.map(function (r) { return '<a class="item" href="#/run/' + r.id + '">' + esc(r.question.slice(0, 60)) + "<small>" + esc(r.project) + "</small></a>"; }).join("");
@@ -74,41 +76,123 @@ function side() {
   });
   $("side").innerHTML = out; bindSide();
 }
-function bindSide() { $("newq").onclick = function () { location.hash = "#/"; }; }
+function bindSide() {
+  $("newq").onclick = function () { location.hash = "#/"; };
+  document.querySelectorAll("[data-go]").forEach(function (b) { b.onclick = function () { show(b.getAttribute("data-go")); }; });
+}
+function show(id) { var el = $(id); if (el) { el.open = true; el.scrollIntoView({behavior: "smooth", block: "start"}); } }
+function toc() {
+  var list = !state.meta || state.meta.status === "running" ? [] : [].map.call(document.querySelectorAll("#main details.sec"), function (d) { return [d.id, d.getAttribute("data-t")]; });
+  if (JSON.stringify(list) !== JSON.stringify(state.toc)) { state.toc = list; side(); }
+}
+function sec(key, title, html) {
+  return '<details class="sec" id="s-' + key + '" data-t="' + title + '"' + (state.closed["s-" + key] ? "" : " open") + "><summary><h2>" + title + "</h2></summary>" + html + "</details>";
+}
+document.addEventListener("toggle", function (e) { if (e.target.classList.contains("sec")) state.closed[e.target.id] = !e.target.open; }, true);
 
 /* ---------------------------------------------------------------- new question */
+var EXAMPLES = [["Quantised reasoning", "Which inference-time method best recovers reasoning accuracy in quantised LLMs?"],
+  ["Varied question generation", "How can an LLM keep generating physics questions that are genuinely different from each other?"],
+  ["Long context or retrieval", "When does retrieval beat a long context window for answering questions over large codebases?"]];
+var LEVELS = [["newcomer", "New to it", "Plain words, every term explained"], ["familiar", "Some background", "Field-specific ideas explained"], ["expert", "Expert", "Concise, in the field's own terms"]];
+var GO = {all: "Start the session", literature: "Map the literature", discuss: "Start the discussion", checks: "Run the checks", benchmark: "Plan the benchmark"};
+var HOW = [["Map and debate", "Prior work, independent takes, then they argue"], ["You decide", "Approve the recommendation or send it back"], ["Experiment together", "They write the code, you run it and bring results back"], ["Write it up", "When you ask, a paper drafted from your results"]];
+
+function choice(name, value, title, note, on, tag) {
+  return '<label class="opt"><input type="radio" name="' + name + '" value="' + esc(value) + '"' + (on ? " checked" : "") + "><span><b>" + esc(title) +
+    (tag ? "<em>" + tag + "</em>" : "") + "</b>" + (note ? "<small>" + esc(note) + "</small>" : "") + "</span></label>";
+}
+function picked(name) { var el = document.querySelector("input[name=" + name + "]:checked"); return el ? el.value : ""; }
+
 function newQuestion() {
-  stop(); var h = state.home || {projects: [], claude: {found: true}};
-  var warn = h.claude.found ? "" : '<div class="err">Claude Code wasn\'t found on this Mac. Install it from https://claude.ai/install.sh, then restart Quorum.</div>';
-  $("main").innerHTML = '<h1>What are you working on?</h1><p class="muted">A panel of Claude helpers will map prior work, debate it and bring you a recommendation to approve. Grab your coffee and watch them work.</p>' + warn +
-    '<div class="card"><label class="f">Project</label><input type="text" id="proj" list="projs" placeholder="a short name, e.g. quantised_reasoning" value="' + esc((h.projects[0] || {}).name || "") + '"><datalist id="projs">' +
-    h.projects.map(function (p) { return '<option value="' + esc(p.name) + '">'; }).join("") + '</datalist>' +
-    '<div id="about" hidden><label class="f">What is this new project about?</label><textarea id="desc" placeholder="One or two sentences"></textarea></div>' +
-    '<label class="f">What to run</label><div class="seg" id="parts">' + PARTS.map(function (x, i) { return '<label><input type="radio" name="part" value="' + x[0] + '"' + (i === 0 ? " checked" : "") + ">" + x[3] + "</label>"; }).join("") + '</div><p class="muted" id="partnote"></p>' +
-    '<label class="f">Your question</label><textarea id="q" placeholder="e.g. What is the most valuable inference-time method for recovering reasoning fidelity in quantised LLMs?"></textarea>' +
-    '<label class="f">Your notes (optional)</label><textarea id="notes" placeholder="Paste anything the panel should treat as given: constraints, results, what you already tried."></textarea>' +
-    '<div class="row"><input type="file" id="nfile" accept=".md,.txt,text/*"><span class="muted">or load a notes file</span></div>' +
-    '<label class="f">How well do you know this field?</label><div class="seg" id="lvl">' +
-    [["newcomer", "New to it"], ["familiar", "Some background"], ["expert", "Expert"]].map(function (x, i) { return '<label><input type="radio" name="lv" value="' + x[0] + '"' + (i === 1 ? " checked" : "") + ">" + x[1] + "</label>"; }).join("") +
-    '</div><div class="row"><button class="btn primary" id="go">Start</button><span class="muted">It uses your Claude plan. A round takes a few minutes.</span></div><div id="e"></div></div>';
-  var names = h.projects.map(function (p) { return p.name; });
-  function about() { $("about").hidden = !$("proj").value.trim() || names.indexOf($("proj").value.trim()) >= 0; }
-  $("proj").oninput = about; about();
-  function note() { var v = (document.querySelector("input[name=part]:checked") || {}).value, x = PARTS.filter(function (p) { return p[0] === v; })[0]; $("partnote").textContent = x ? x[1].replace("Just the ", "Only the ") + ": " + x[2] + "." : ""; }
-  document.querySelectorAll("input[name=part]").forEach(function (r) { r.onchange = note; }); note();
-  $("nfile").onchange = function () { var f = this.files[0]; if (!f) return; var r = new FileReader(); r.onload = function () { $("notes").value = r.result; }; r.readAsText(f); };
-  $("go").onclick = function () {
-    $("go").disabled = true; $("e").innerHTML = "";
-    api("/api/start", {project: $("proj").value.trim(), description: $("desc").value, question: $("q").value, notes: $("notes").value,
-      level: (document.querySelector("input[name=lv]:checked") || {}).value, stage: (document.querySelector("input[name=part]:checked") || {}).value}).then(function (r) { location.hash = "#/run/" + r.run; })
-      .catch(function (e) { $("e").innerHTML = '<div class="err">' + esc(e.message) + "</div>"; $("go").disabled = false; });
-  };
+  stop(); var h = state.home || {projects: [], runs: [], claude: {found: true}};
+  state.run = null; state.meta = null; toc();
+  var draft = state.draft, names = h.projects.map(function (p) { return p.name; }), recent = ((h.runs || [])[0] || {}).project;
+  var project = draft.project != null ? draft.project : names.indexOf(recent) >= 0 ? recent : names[0] || "";  // "" is a new project
+  function levelOf(name) { return (h.projects.filter(function (p) { return p.name === name; })[0] || {}).level || "familiar"; }
+  var cast = ["lexi", "sage", "flint", "tinker", "verity", "quill"].map(function (w) {
+    return '<li style="--c:' + PEOPLE[w].c + '">' + face(w) + "<b>" + PEOPLE[w].n + "</b><small>" + PEOPLE[w].r + (w === "quill" ? "<br>after results" : "") + "</small></li>";
+  }).join("");
+  $("main").innerHTML = '<div class="intake">' +
+    '<header class="hello"><ul class="panel" aria-label="Your panel">' + cast + "</ul><h1>What are you working on?</h1>" +
+    "<p>Ask a research question. Your panel maps the prior work, argues it out and brings you a recommendation. " +
+    "Then you work on it together: they plan and code the experiment, you run it, you go back and forth on the results, and Quill drafts your paper the way you want it. <b>You make every call.</b></p></header>" +
+    (h.claude.found ? "" : '<div class="err">Claude Code wasn\'t found on this Mac. Install it from https://claude.ai/install.sh, then restart Quorum.</div>') +
+    '<div class="ask"><label class="vh" for="q">Your research question</label><textarea id="q" rows="3" placeholder="Ask your research question…">' + esc(draft.q) + "</textarea>" +
+    '<div class="try"><span>Try</span>' + EXAMPLES.map(function (x, i) { return '<button type="button" data-ex="' + i + '">' + x[0] + "</button>"; }).join("") + "</div></div>" +
+
+    '<fieldset><legend>Project</legend><p class="muted">Sessions in one project build on each other.</p><div class="pills">' +
+    names.map(function (n) { return choice("proj", n, n, "", n === project); }).join("") + choice("proj", "", "+ New project", "", !project) + "</div>" +
+    '<div id="about" class="newproj"><div><label class="f" for="pname">Project name</label><input type="text" id="pname" maxlength="40" placeholder="e.g. quantised_reasoning" value="' + esc(draft.name) + '"></div>' +
+    '<div><label class="f" for="desc">What is it about?</label><input type="text" id="desc" placeholder="One sentence" value="' + esc(draft.desc) + '"></div></div></fieldset>' +
+
+    '<fieldset><legend>How far should the panel go?</legend><div class="choices parts">' +
+    PARTS.map(function (x) { return choice("part", x[0], x[3], x[2].charAt(0).toUpperCase() + x[2].slice(1), x[0] === draft.part, x[0] === "all" ? "Recommended" : ""); }).join("") + "</div></fieldset>" +
+
+    '<fieldset><legend>How well do you know this field?</legend><div class="choices levels">' +
+    LEVELS.map(function (x) { return choice("lv", x[0], x[1], x[2], x[0] === (draft.level || levelOf(project))); }).join("") + "</div></fieldset>" +
+
+    '<details class="notesbox"' + (draft.notes ? " open" : "") + "><summary>Add notes or constraints <span>optional</span></summary>" +
+    '<label class="vh" for="notes">Your notes</label><textarea id="notes" placeholder="Anything the panel should treat as given: constraints, results, what you already tried.">' + esc(draft.notes) + "</textarea>" +
+    '<label class="drop" id="drop"><input type="file" id="nfile" class="vh" accept=".md,.txt,text/*"><span id="dropnote">Drop a .md or .txt file here, or <u>browse</u></span></label></details>' +
+
+    '<div id="e" role="alert"></div><div class="gobar"><button class="btn primary" id="go"></button><span id="hint" class="muted" aria-live="polite"></span></div>' +
+    '<ol class="how" aria-label="What happens next">' + HOW.map(function (x) { return "<li><b>" + x[0] + "</b><small>" + x[1] + "</small></li>"; }).join("") + "</ol></div>";
+
+  var busy = false;
+  function missing() {
+    if (!$("q").value.trim()) return "Type your question to begin.";
+    if (!picked("proj") && !$("pname").value) return "Name your new project.";
+    if (!picked("proj") && names.indexOf($("pname").value) < 0 && !$("desc").value.trim()) return "Say in a sentence what the project is about.";
+    return "";
+  }
+  function update() {  // keep what is typed, and say what is still needed
+    draft.q = $("q").value; draft.notes = $("notes").value; draft.name = $("pname").value; draft.desc = $("desc").value;
+    var need = missing(), mac = /Mac/.test(navigator.platform);
+    $("about").hidden = !!picked("proj");
+    $("go").textContent = GO[picked("part")];
+    $("go").disabled = busy || !h.claude.found || !!need;
+    $("hint").textContent = need || "Takes a few minutes, so grab a coffee. Uses your Claude plan. " + (mac ? "⌘" : "Ctrl") + " + Enter also starts.";
+  }
+  function start() {
+    update(); if ($("go").disabled) return;
+    busy = true; $("e").innerHTML = ""; update();
+    api("/api/start", {project: picked("proj") || $("pname").value, description: $("desc").value, question: $("q").value, notes: $("notes").value, level: picked("lv"), stage: picked("part")})
+      .then(function (r) { state.draft = blankDraft(); location.hash = "#/run/" + r.run; })
+      .catch(function (e) { busy = false; update(); $("e").innerHTML = '<div class="err">' + esc(e.message) + "</div>"; });
+  }
+  function load(f) {
+    if (!f) return;
+    if (!/\.(md|txt)$/i.test(f.name) && !/^text\//.test(f.type)) { $("dropnote").textContent = "That isn't a text file. Use .md or .txt."; return; }
+    var r = new FileReader();
+    r.onload = function () { $("notes").value = ($("notes").value.trim() ? $("notes").value + "\n\n" : "") + r.result; $("dropnote").textContent = "Added " + f.name; update(); };
+    r.readAsText(f);
+  }
+  $("q").oninput = $("notes").oninput = $("desc").oninput = update;
+  $("pname").oninput = function () { this.value = this.value.replace(/\s+/g, "_").replace(/[^A-Za-z0-9_-]/g, "").replace(/^[_-]+/, ""); update(); };
+  $("q").onkeydown = function (e) { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); start(); } };
+  document.querySelectorAll("input[name=proj]").forEach(function (r) {
+    r.onchange = function () {
+      draft.project = r.value;
+      if (!draft.level) document.querySelector("input[name=lv][value=" + levelOf(r.value) + "]").checked = true;  // what this project last used
+      update(); if (!r.value) $("pname").focus();
+    };
+  });
+  document.querySelectorAll("input[name=part]").forEach(function (r) { r.onchange = function () { draft.part = r.value; update(); }; });
+  document.querySelectorAll("input[name=lv]").forEach(function (r) { r.onchange = function () { draft.level = r.value; }; });
+  document.querySelectorAll("[data-ex]").forEach(function (b) { b.onclick = function () { $("q").value = EXAMPLES[b.getAttribute("data-ex")][1]; update(); $("q").focus(); }; });
+  $("nfile").onchange = function () { load(this.files[0]); this.value = ""; };
+  $("drop").ondragover = $("notes").ondragover = function (e) { e.preventDefault(); $("drop").classList.add("over"); };
+  $("drop").ondragleave = $("notes").ondragleave = function () { $("drop").classList.remove("over"); };
+  $("drop").ondrop = $("notes").ondrop = function (e) { e.preventDefault(); $("drop").classList.remove("over"); load(e.dataTransfer.files[0]); };
+  $("go").onclick = start;
+  update(); $("q").focus({preventScroll: true});
 }
 
 /* ---------------------------------------------------------------- run view */
 function stop() { if (state.timer) clearTimeout(state.timer); state.timer = null; }
 function openRun(id) {
-  stop(); state.run = id; state.events = []; state.next = 0; state.live = ""; state.meta = null; state.sig = ""; state.open = {}; state.feedSig = ""; state.seen = 0; state.mapDone = false;
+  stop(); state.run = id; state.events = []; state.next = 0; state.meta = null; toc(); state.sig = ""; state.open = {}; state.closed = {}; state.feedSig = ""; state.seen = 0; state.mapDone = false;
   $("main").innerHTML = '<div id="head"></div><div class="stages" id="stages"></div><div class="cast" id="cast"></div><div id="mapbox"></div><div id="feed"></div><div id="act"></div>';
   $("main").onclick = function (e) {
     var b = e.target.closest("[data-more]"); if (b) { state.open[b.getAttribute("data-more")] = !state.open[b.getAttribute("data-more")]; drawFeed(); }
@@ -120,7 +204,7 @@ function poll() {
   api("/api/run/" + id + "?after=" + state.next).then(function (v) {
     if (id !== state.run) return;
     var wasRunning = state.meta && state.meta.status === "running"; state.wasRunning = wasRunning && v.meta.status !== "running";
-    state.events = state.events.concat(v.events); state.next = v.next; state.live = v.live; state.meta = v.meta;
+    state.events = state.events.concat(v.events); state.next = v.next; state.meta = v.meta;
     if (wasRunning && v.meta.status !== "running") refreshHome();
     drawRun();
     state.timer = setTimeout(poll, v.meta.status === "running" ? 700 : 2500);
@@ -155,9 +239,10 @@ function stageState(d, key) {
 }
 function drawRun() {
   var m = state.meta, d = derive(), running = m.status === "running";
+  $("main").classList.toggle("working", running);  // while the panel works, only the progress tracker shows
   var pill = running ? '<span class="pill run">Working…</span>' : m.status === "error" ? '<span class="pill bad">Stopped</span>' : '<span class="pill wait">Waiting for you</span>';
   $("head").innerHTML = pill + " <span class='muted'>" + esc(m.project) + "</span><h1>" + esc(m.question === "(continuing)" ? "Continuing session " + m.session : m.question) + "</h1>" +
-    '<div class="row">' + (m.session ? '<a class="btn" href="/s/' + encodeURIComponent(m.project) + "/" + m.session + '">Open the full session page</a>' : "") +
+    '<div class="row">' + (m.session && !running ? '<a class="btn" href="/s/' + encodeURIComponent(m.project) + "/" + m.session + '">Open the full session page</a>' : "") +
     (running ? '<button class="btn" id="cancel">Stop</button>' : "") + "</div>";
   if (running) $("cancel").onclick = function () { api("/api/cancel", {run: m.id}); };
   var scope = m.scope || "all", shown = STAGES.filter(function (s) { return scope === "all" || (SCOPE_STAGES[scope] || []).indexOf(s[0]) >= 0 || d.stageSeen[s[0]] != null; });
@@ -175,6 +260,7 @@ function drawRun() {
   drawFeed(d);
   var sig = [m.status, m.waiting, d.approved, d.resultsIn, d.paperDone, state.events.filter(function (e) { return e.k === "error"; }).length].join("|");
   if (sig !== state.sig) { state.sig = sig; drawAct(d); }
+  toc();
 }
 
 function drawMap() {
@@ -182,7 +268,7 @@ function drawMap() {
   state.hasMap = !!ev;
   if (!ev || state.mapDone) return;
   state.mapDone = true;
-  $("mapbox").innerHTML = '<div class="divider">Literature map</div><p class="muted">' + ev.papers + " papers in " + ev.topics + " topics. Circles with ▾ open their description and papers; papers are links.</p>" + ev.html;
+  $("mapbox").innerHTML = sec("map", "Literature map", '<p class="muted">' + ev.papers + " papers in " + ev.topics + " topics. Circles with ▾ open their description and papers; papers are links.</p>" + ev.html);
   wireMap($("mapbox").querySelector(".graph"));
 }
 function wireMap(g) {
@@ -272,7 +358,7 @@ function factHtml(text) {
   return '<div class="two">' + col("Confirmed", "good", s.CONFIRMED) + col("Flagged", "bad", s.FLAGGED) + "</div>";
 }
 function glanceHtml(d) {
-  var rows = d.order.filter(function (a) { return a.stage === "takes" && a.state === "done" && !a.failed; }).map(function (a) {
+  var rows = d.order.filter(function (a) { return a.stage === "takes" && a.state === "done" && !a.failed && a.text; }).map(function (a) {
     var s = sections(a.text), p = PEOPLE[a.who] || PEOPLE.orchestrator;
     return '<tr><td><b style="color:' + p.c + '">' + p.n + "</b></td><td>" + inl(String(s.POSITION || s._ || "").trim().split("\n")[0]) + "</td><td>" + esc(String(s.CONFIDENCE || "").trim().split("\n")[0]) + "</td></tr>";
   });
@@ -283,7 +369,7 @@ function paperCard(e, i) {
   var names = {abstract: "Abstract", introduction: "Introduction", related_work: "Related work", method: "Method", experiments: "Experimental setup", results: "Results", discussion: "Discussion", limitations: "Limitations", conclusion: "Conclusion"};
   var order = ["abstract", "introduction", "related_work", "method", "experiments", "results", "discussion", "limitations", "conclusion"], sec = e.sections || {};
   var m = state.meta, href = "/p/" + encodeURIComponent(m.project) + "/" + encodeURIComponent(m.session) + "/paper.zip";
-  return '<div class="divider">Paper draft</div>' + card("quill", "p" + i, "Draft " + (e.version || 1) + " · written from your results", "<p style=\"font-size:16px;font-weight:600\">" + esc(e.title || "Untitled") + "</p>" +
+  return card("quill", "p" + i, "Draft " + (e.version || 1) + " · written from your results", "<p style=\"font-size:16px;font-weight:600\">" + esc(e.title || "Untitled") + "</p>" +
     (sec.abstract ? "<p>" + inl(sec.abstract) + "</p>" : "") +
     (e.problems && e.problems.length ? '<div class="err"><b>Fix before sharing</b><ul>' + e.problems.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + "</ul></div>" : '<p class="muted">✓ Every citation is a verified paper and every decimal number is traceable to your results.</p>') +
     order.filter(function (k) { return k !== "abstract" && sec[k]; }).map(function (k) { return "<details><summary>" + names[k] + "</summary>" + md(sec[k]) + "</details>"; }).join("") +
@@ -299,88 +385,86 @@ function drawFeed(d) {
   var sig = [state.next, state.meta.status, JSON.stringify(state.open)].join("|");
   if (sig === state.feedSig) return;  // nothing new: leave the page alone so it doesn't flicker
   state.feedSig = sig;
-  var out = "", lastStage = "", turn = 0, n = 0, seen = state.seen || 0;
+  var secs = [], count = {}, n = 0, seen = state.seen || 0;
+  function add(kind, title, html) {  // consecutive pieces of one stage share a collapsible section
+    var last = secs[secs.length - 1];
+    if (!last || last.kind !== kind) {
+      count[kind] = (count[kind] || 0) + 1;
+      last = {kind: kind, title: title + (count[kind] > 1 ? " (" + count[kind] + ")" : ""), key: kind + "-" + count[kind], html: kind === "discussion" ? glanceHtml(d) : ""};
+      secs.push(last);
+    }
+    last.html += html;
+  }
   state.events.forEach(function (e, i) {
-    if (e.k === "results_in") { out += '<div class="divider">Results</div><article class="card"><b>Results checked against the plan</b><p class="muted">' + esc(e.coverage) + "</p>" + (e.readings ? clip("r" + i, md(e.readings)) : "") + "</article>"; lastStage = ""; return; }
-    if (e.k === "paper") { out += paperCard(e, i); return; }
-    if (e.k === "error") { out += '<div class="err">' + esc(e.text) + "</div>"; return; }
-    if (e.k === "code") { out += '<article class="card"><b>Experiment code saved</b><p class="muted">' + esc(e.folder) + "</p><p>" + (e.files || []).map(function (f) { return "<code>" + esc(f) + "</code>"; }).join(" ") + "</p>" + ((e.run || []).length ? "<p>Run: " + e.run.map(function (r) { return "<code>" + esc(r) + "</code>"; }).join(" then ") + "</p>" : "") + ((e.warnings || []).length ? '<p class="muted">' + e.warnings.map(esc).join("; ") + "</p>" : "") + "</article>"; return; }
-    if (e.k !== "agent" || e.state !== "done") {
-      if (e.k === "agent" && e.stage !== lastStage && e.stage !== "work" && !(e.stage === "literature" && state.hasMap)) { lastStage = e.stage; out += (e.stage === "discussion" ? glanceHtml(d) : "") + '<div class="divider">' + (STAGE_NAME[e.stage] || e.stage) + "</div>"; }
-      return;
-    }
-    var a = d.agents[e.id], p = PEOPLE[a.who] || PEOPLE.orchestrator, s = sections(a.text), key = "a" + e.id, fresh = i >= seen;
-    if (a.failed) { out += '<div class="err">' + p.n + " could not finish: " + esc(String(a.text).slice(0, 300)) + "</div>"; return; }
+    if (e.k === "results_in") { add("results", "Results", '<article class="card"><b>Results checked against the plan</b><p class="muted">' + esc(e.coverage) + "</p>" + (e.readings ? clip("r" + i, md(e.readings)) : "") + "</article>"); return; }
+    if (e.k === "paper") { add("draft", "Paper draft", paperCard(e, i)); return; }
+    if (e.k === "error") { secs.push({html: '<div class="err">' + esc(e.text) + "</div>"}); return; }
+    if (e.k === "code") { add("files", "Experiment code", '<article class="card"><b>Experiment code saved</b><p class="muted">' + esc(e.folder) + "</p><p>" + (e.files || []).map(function (f) { return "<code>" + esc(f) + "</code>"; }).join(" ") + "</p>" + ((e.run || []).length ? "<p>Run: " + e.run.map(function (r) { return "<code>" + esc(r) + "</code>"; }).join(" then ") + "</p>" : "") + ((e.warnings || []).length ? '<p class="muted">' + e.warnings.map(esc).join("; ") + "</p>" : "") + "</article>"); return; }
+    if (e.k !== "agent" || e.state !== "done") return;
+    var a = d.agents[e.id], p = PEOPLE[a.who] || PEOPLE.orchestrator, s = sections(a.text), key = "a" + e.id, fresh = i >= seen, title = STAGE_NAME[a.stage] || a.stage;
+    if (a.failed) { secs.push({html: '<div class="err">' + p.n + " could not finish: " + esc(String(a.text).slice(0, 300)) + "</div>"}); return; }
+    if (!String(a.text || "").trim() || a.stage === "levels" || a.stage === "paper") return;  // for a paper, the saved draft is what to read
+    if (a.stage === "literature" && state.hasMap) return;  // the map above is the review
+    var html;
     if (a.stage === "takes") {
-      out += card(a.who, key, p.r + " · individual take", '<p style="font-size:16px;font-weight:600">' + inl(s.POSITION || s._ || a.text) + "</p>" + (s.CONFIDENCE ? '<span class="pill">' + esc(s.CONFIDENCE.trim()) + " confidence</span>" : "") + (s.REASONING ? clip(key, md(s.REASONING)) : ""), fresh);
+      html = card(a.who, key, p.r + " · individual take", '<p style="font-size:16px;font-weight:600">' + inl(s.POSITION || s._ || a.text) + "</p>" + (s.CONFIDENCE ? '<span class="pill">' + esc(s.CONFIDENCE.trim()) + " confidence</span>" : "") + (s.REASONING ? clip(key, md(s.REASONING)) : ""), fresh);
     } else if (a.stage === "discussion") {
-      n++; out += '<div class="msg ' + (n % 2 ? "" : "r") + '" style="--c:' + p.c + '">' + face(a.who) + '<div class="bubble' + (fresh ? " fresh" : "") + '"><span class="name">' + p.n + "</span>" + md(a.text) + "</div></div>";
+      n++; html = '<div class="msg ' + (n % 2 ? "" : "r") + '" style="--c:' + p.c + '">' + face(a.who) + '<div class="bubble' + (fresh ? " fresh" : "") + '"><span class="name">' + p.n + "</span>" + md(a.text) + "</div></div>";
     } else if (a.stage === "literature") {
-      if (state.hasMap) return;  // the map above is the review
-      out += card(a.who, key, "Literature review", md(s.LANDSCAPE || a.text) + (s.GAPS ? "<h4>Gaps</h4>" + clip(key, md(s.GAPS)) : "") + (s.WORKS ? '<p class="muted">' + s.WORKS.split("\n").filter(function (x) { return x.trim(); }).length + " papers listed</p>" : ""), fresh);
-    } else if (a.stage === "checks" && a.who === "lexi") {
-      out += card(a.who, key, "Prior art · literature on the directions proposed", priorArtHtml(a.text), fresh);
+      html = card(a.who, key, "Literature review", md(s.LANDSCAPE || a.text) + (s.GAPS ? "<h4>Gaps</h4>" + clip(key, md(s.GAPS)) : "") + (s.WORKS ? '<p class="muted">' + s.WORKS.split("\n").filter(function (x) { return x.trim(); }).length + " papers listed</p>" : ""), fresh);
     } else if (a.stage === "checks") {
-      out += card(a.who, key, "Fact-check", factHtml(a.text), fresh);
-    } else if (a.stage === "paper") {
-      return;  // the saved draft below is what to read
+      html = a.who === "lexi" ? card(a.who, key, "Prior art · literature on the directions proposed", priorArtHtml(a.text), fresh) : card(a.who, key, "Fact-check", factHtml(a.text), fresh);
     } else if (a.stage === "plan") {
-      out += card(a.who, key, "Benchmark plan", clip(key, planHtml(a.text)), fresh);
-    } else if (a.stage === "levels") {
-      return;
+      html = card(a.who, key, "Benchmark plan", clip(key, planHtml(a.text)), fresh);
     } else {
-      out += card(a.who, key, STAGE_NAME[a.stage] || "Result", clip(key, md(a.text)), fresh);
+      html = card(a.who, key, STAGE_NAME[a.stage] || "Result", clip(key, md(a.text)), fresh);
     }
+    add(a.stage, title, html);
   });
-  var m = state.meta;
-  d.order.filter(function (a) { return a.state === "start"; }).forEach(function (a) {
-    var p = PEOPLE[a.who] || PEOPLE.orchestrator;
-    out += '<div class="typing">' + face(a.who, "s") + "<span><b style='color:" + p.c + "'>" + p.n + "</b> " + "is working on it" + ' <span class="dots"><i></i><i></i><i></i></span></span></div>';
-  });
-  if (m.status === "running" && !d.order.some(function (a) { return a.state === "start"; })) out += '<div class="typing">' + face("orchestrator", "s") + '<span><b>Orchestrator</b> is putting it together <span class="dots"><i></i><i></i><i></i></span></span></div>';
   state.seen = state.next;
-  var screen = document.scrollingElement, follow = screen.scrollHeight - screen.scrollTop - innerHeight < 160;
-  $("feed").innerHTML = out;
-  if (follow && m.status === "running") screen.scrollTop = screen.scrollHeight;  // keep up with the latest, unless you scrolled away
+  $("feed").innerHTML = secs.map(function (x) { return x.kind ? sec(x.key, x.title, x.html) : x.html; }).join("");
 }
 
 function drawAct(d) {
   var m = state.meta, box = $("act"), h = "", canResults = d.approved || d.resultsIn || d.stageSeen.code != null;
-  if (m.status === "running") { box.innerHTML = '<div class="act-panel idle"><b>Your answer bar</b><p class="muted">It appears here when the panel has its recommendation: approve it, adopt one persona\'s view, or send it back with guidance. Nothing is approved until you press the button.</p></div>'; return; }
-  var last = d.last ? '<div class="body">' + md(d.last) + "</div>" : "";
+  var title = "Reply";
+  if (m.status === "running") { box.innerHTML = ""; return; }
+  // on the session page the recommendation is already above, so don't repeat the chat's copy of it
+  var last = d.last && !(state.embedded && m.waiting === "checkpoint") ? '<div class="body">' + md(d.last) + "</div>" : "";
   if (m.status === "error") {
-    h = '<div class="act-panel"><b>Something stopped this run.</b><p class="muted">Your work so far is saved. You can send a message to carry on.</p>' + replyBox("Send") + "</div>";
+    title = "This run stopped"; h = '<div class="act-panel"><p class="muted">Your work so far is saved. You can send a message to carry on.</p>' + replyBox("Send") + "</div>";
   } else if (m.waiting === "part_done") {
     var scope = m.scope || "all", left = PARTS.filter(function (x) { return x[0] !== "all" && x[0] !== scope; });
-    h = '<div class="act-panel"><h2 style="margin-top:0">Done: ' + esc((PARTS.filter(function (x) { return x[0] === scope; })[0] || ["", "this part"])[1].toLowerCase()) + "</h2>" + last +
-      (m.session ? '<p><a class="btn" href="/s/' + encodeURIComponent(m.project) + "/" + m.session + '">Open the full session page</a></p>' : "") +
+    title = "What next"; h = '<div class="act-panel"><p><b>Done: ' + esc((PARTS.filter(function (x) { return x[0] === scope; })[0] || ["", "this part"])[1].toLowerCase()) + "</b></p>" + last +
+      (m.session && !state.embedded ? '<p><a class="btn" href="/s/' + encodeURIComponent(m.project) + "/" + m.session + '">Open the full session page</a></p>' : "") +
       '<label class="f">Add another part to this session</label><div class="row">' + left.map(function (x) { return '<button class="btn" data-part="' + x[0] + '">' + x[1].replace("Just the ", "Add the ") + "</button>"; }).join("") + "</div>" +
       '<label class="f">Or send this part back with your comments</label><textarea id="reply" placeholder="What should change? The panel redoes this part with your guidance."></textarea><div class="row"><button class="btn primary" id="redo">Send back</button></div>' +
       (canResults || scope === "benchmark" ? resultsBox(false) : "") +
       '<p class="muted">Nothing here needs approving. Every part you add keeps what is already saved.</p><div id="e"></div></div>';
   } else if (m.waiting === "paper") {
-    h = '<div class="act-panel"><h2 style="margin-top:0">Your paper draft</h2>' + last +
+    title = "Your paper draft"; h = '<div class="act-panel">' + last +
       '<label class="f">Ask Quill for changes</label><textarea id="reply" placeholder="For example: shorten the introduction, aim at a workshop paper, state the limitation about sample size"></textarea><div class="row"><button class="btn primary" id="revise">Revise the draft</button></div>' + (canResults ? resultsBox(false) : "") + '<div id="e"></div></div>';
   } else if (m.waiting === "checkpoint") {
     var after = d.resultsIn ? '<div class="row"><button class="btn" id="newdir">Send back: propose a new direction</button>' + (d.paperDone ? "" : '<button class="btn" id="paperbtn">Write the paper from these results</button>') + '<span class="muted">The results stay in the panel\'s context.</span></div>' : "";
-    h = '<div class="act-panel"><h2 style="margin-top:0">' + (d.resultsIn ? "Your call on the results" : "Your call") + "</h2>" + last + after +
+    title = d.resultsIn ? "Your call on the results" : "Your call"; h = '<div class="act-panel">' + last + after +
       '<div class="row"><button class="btn green" id="approve">Approve this recommendation</button><select id="persona"><option value="">Adopt one persona\'s view instead…</option>' +
       ["Sage", "Flint", "Tinker", "Lexi"].map(function (n) { return "<option>" + n + "</option>"; }).join("") + '</select><button class="btn" id="approveP" disabled>Approve that</button></div>' +
       '<label class="f">Or send it back with your guidance</label><div class="chips row">' + ["@Sage", "@Flint", "@Tinker", "@Lexi"].map(function (n) { return '<button data-at="' + n + '">' + n + "</button>"; }).join("") +
       '<span class="muted">name who should redo their take; leave empty for everyone</span></div><textarea id="reply" placeholder="What should change?"></textarea><div class="row"><button class="btn primary" id="send">Send back</button></div>' + (canResults ? resultsBox(false) : "") + '<div id="e"></div></div>';
   } else if (m.waiting === "code_questions") {
-    h = '<div class="act-panel"><h2 style="margin-top:0">Before Tinker writes the code</h2>' + last +
+    title = "Before Tinker writes the code"; h = '<div class="act-panel">' + last +
       '<label class="f">Format</label><div class="seg"><label><input type="radio" name="fmt" value="a Python script" checked>Python script</label><label><input type="radio" name="fmt" value="a Jupyter notebook (.ipynb)">Jupyter notebook</label></div>' +
       '<label class="f">Compute you have</label><textarea id="comp" placeholder="Where it runs (laptop, Colab, cloud, cluster), GPU and memory, how many, and how many hours you can spend"></textarea>' +
       '<label class="f">Already set up (optional)</label><textarea id="have" placeholder="Model weights, libraries or datasets to use; anything not to download"></textarea><div class="row"><button class="btn primary" id="codego">Write the code</button></div><div id="e"></div></div>';
   } else if (m.waiting === "results") {
-    h = '<div class="act-panel"><h2 style="margin-top:0">Run it, then bring the results back</h2>' + last +
+    title = "Run it, then bring the results back"; h = '<div class="act-panel">' + last +
       '<p class="muted">Run the smoke test first. When the experiment finishes, choose <code>results/results.json</code>.</p>' + resultsBox(true) + '<div id="e"></div></div>';
   } else {
     h = '<div class="act-panel">' + last + replyBox("Send") + "</div>";
   }
-  box.innerHTML = h; bindAct(d);
-  if (state.wasRunning) box.scrollIntoView({behavior: "smooth", block: "start"});  // it just became your turn
+  box.innerHTML = state.embedded ? (title === "Your call" ? "" : "<h3>" + title + "</h3>") + h : sec("call", title, h);
+  bindAct(d);
+  if (state.wasRunning) scrollTo(0, 0);  // the report just appeared: start at the top
 }
 function resultsBox(open) {
   return '<details class="rbox"' + (open ? " open" : "") + '><summary>Bring results back</summary><label class="f">Notes on this run (optional)</label>' +
@@ -388,9 +472,13 @@ function resultsBox(open) {
     '<div class="row"><input type="file" id="rfile" accept=".json,application/json"><button class="btn primary" id="rsend" disabled>Check the results</button></div></details>';
 }
 function replyBox(label) { return '<textarea id="reply" placeholder="Type your reply"></textarea><div class="row"><button class="btn primary" id="send">' + label + '</button></div><div id="e"></div>'; }
+function sent() {
+  if (state.embedded) { location.href = "/#/run/" + state.run; return; }  // from the session page: go and watch the panel
+  state.sig = ""; poll();
+}
 function say(text, btn) {
   if (btn) btn.disabled = true;
-  api("/api/reply", {run: state.run, text: text}).then(function () { state.sig = ""; poll(); }).catch(function (e) { $("e").innerHTML = '<div class="err">' + esc(e.message) + "</div>"; if (btn) btn.disabled = false; });
+  api("/api/reply", {run: state.run, text: text}).then(sent).catch(function (e) { $("e").innerHTML = '<div class="err">' + esc(e.message) + "</div>"; if (btn) btn.disabled = false; });
 }
 function bindAct() {
   var a = $("approve"), s = $("send"), pe = $("persona");
@@ -398,10 +486,10 @@ function bindAct() {
   if (pe) { pe.onchange = function () { $("approveP").disabled = !pe.value; }; $("approveP").onclick = function () { say("approve " + pe.value, $("approveP")); }; }
   document.querySelectorAll("[data-at]").forEach(function (b) { b.onclick = function () { var t = $("reply"); t.value = (b.getAttribute("data-at") + " " + t.value).replace(/\s+$/, " "); t.focus(); }; });
   if (s) s.onclick = function () { var t = $("reply").value.trim(); if (!t) { $("e").innerHTML = '<div class="err">Type something first.</div>'; return; } say(t, s); };
-  function ask(text, btn) { btn.disabled = true; api("/api/paper", {run: state.run, text: text}).then(function () { state.sig = ""; poll(); }).catch(function (e) { $("e").innerHTML = '<div class="err">' + esc(e.message) + "</div>"; btn.disabled = false; }); }
-  document.querySelectorAll("[data-part]").forEach(function (b) { b.onclick = function () { b.disabled = true; api("/api/stage", {run: state.run, part: b.getAttribute("data-part")}).then(function () { state.sig = ""; poll(); }).catch(function (e) { $("e").innerHTML = '<div class="err">' + esc(e.message) + "</div>"; b.disabled = false; }); }; });
+  function ask(text, btn) { btn.disabled = true; api("/api/paper", {run: state.run, text: text}).then(sent).catch(function (e) { $("e").innerHTML = '<div class="err">' + esc(e.message) + "</div>"; btn.disabled = false; }); }
+  document.querySelectorAll("[data-part]").forEach(function (b) { b.onclick = function () { b.disabled = true; api("/api/stage", {run: state.run, part: b.getAttribute("data-part")}).then(sent).catch(function (e) { $("e").innerHTML = '<div class="err">' + esc(e.message) + "</div>"; b.disabled = false; }); }; });
   var rd = $("redo");
-  if (rd) rd.onclick = function () { var t = $("reply").value.trim(); if (!t) { $("e").innerHTML = '<div class="err">Say what should change.</div>'; return; } rd.disabled = true; api("/api/stage", {run: state.run, part: state.meta.scope, text: t}).then(function () { state.sig = ""; poll(); }).catch(function (e) { $("e").innerHTML = '<div class="err">' + esc(e.message) + "</div>"; rd.disabled = false; }); };
+  if (rd) rd.onclick = function () { var t = $("reply").value.trim(); if (!t) { $("e").innerHTML = '<div class="err">Say what should change.</div>'; return; } rd.disabled = true; api("/api/stage", {run: state.run, part: state.meta.scope, text: t}).then(sent).catch(function (e) { $("e").innerHTML = '<div class="err">' + esc(e.message) + "</div>"; rd.disabled = false; }); };
   var nd = $("newdir"), pb = $("paperbtn"), rv = $("revise");
   if (nd) nd.onclick = function () { var t = $("reply"); t.value = "The hypothesis did not hold as stated. Say what the data does and does not rule out, then propose up to three new directions the numbers point to."; t.focus(); };
   if (pb) pb.onclick = function () { ask("", pb); };
@@ -413,7 +501,20 @@ function bindAct() {
   };
   var rf = $("rfile"), rs = $("rsend"), body = "";
   if (rf) { rf.onchange = function () { var f = rf.files[0]; if (!f) return; var r = new FileReader(); r.onload = function () { body = r.result; rs.disabled = false; rs.setAttribute("data-name", f.name); }; r.readAsText(f); }; }
-  if (rs) rs.onclick = function () { rs.disabled = true; api("/api/results", {run: state.run, filename: rs.getAttribute("data-name"), text: body, note: ($("rnote") || {}).value || ""}).then(function () { state.sig = ""; poll(); }).catch(function (e) { $("e").innerHTML = '<div class="err">' + esc(e.message) + "</div>"; rs.disabled = false; }); };
+  if (rs) rs.onclick = function () { rs.disabled = true; api("/api/results", {run: state.run, filename: rs.getAttribute("data-name"), text: body, note: ($("rnote") || {}).value || ""}).then(sent).catch(function (e) { $("e").innerHTML = '<div class="err">' + esc(e.message) + "</div>"; rs.disabled = false; }); };
+}
+
+/* ---------------------------------------------------------------- the box on a session page */
+function embed(id, waited) {
+  state.embedded = true; state.run = id;
+  api("/api/run/" + id).then(function (v) {
+    state.events = v.events; state.meta = v.meta;
+    if (v.meta.status === "running") {
+      $("act").innerHTML = '<p>The panel is working. <a href="/#/run/' + id + '">Watch its progress</a>.</p>';
+      setTimeout(function () { embed(id, true); }, 2500);
+    } else if (waited) location.reload();  // the report above has changed too
+    else drawAct(derive());
+  }).catch(function (e) { $("act").innerHTML = '<div class="err">' + esc(e.message) + "</div>"; });
 }
 
 /* ---------------------------------------------------------------- routing */
@@ -421,6 +522,9 @@ function route() {
   var m = location.hash.match(/^#\/run\/([a-f0-9]+)/);
   if (m) openRun(m[1]); else newQuestion();
 }
-window.addEventListener("hashchange", route);
-api("/api/home").then(function (h) { state.home = h; side(); route(); }).catch(function (e) { document.body.innerHTML = '<div class="err" style="margin:30px">' + esc(e.message) + "</div>"; });
+if ($("act")) embed($("act").getAttribute("data-run"));  // a session page: only the answer box
+else {
+  window.addEventListener("hashchange", route);
+  api("/api/home").then(function (h) { state.home = h; side(); route(); }).catch(function (e) { document.body.innerHTML = '<div class="err" style="margin:30px">' + esc(e.message) + "</div>"; });
+}
 })();
