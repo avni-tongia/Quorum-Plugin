@@ -122,7 +122,12 @@ python3 plugins/quorum/server/quorum_web.py
 
 or type `/quorum:web` in Claude. A private link opens the app.
 
-**Start.** Type a question and notes, pick your reading level, and choose **what you want**: the whole session, or just the literature map, the discussion, the checks or the benchmark plan.
+**Start.** Type a question and notes, pick your reading level, and choose **what you want**: the whole session, or just the literature map, the discussion or the benchmark plan. The checks aren't offered on their own here, since they need a discussion to check; add them once one exists.
+
+**Organise.** The left bar lists your projects and their questions.
+- **+ Project** at the top starts a new project; the **+** beside a project starts a question in it
+- Each question is listed under a short title (2 to 5 words) that a small model writes once; hover to see the full question
+- Hover a question or project to **rename** it or **delete** it. Deleting moves it to `~/QuorumResearch/.trash`, where you can get it back; both are refused while the panel is still working on it
 
 **Watch.**
 - A stage bar and the panel's faces show who is working and who has finished
@@ -203,11 +208,13 @@ Created automatically the first time you use Quorum, in `~/QuorumResearch` (chan
 <project>/paper/<session>/              LaTeX project and paper.zip
 <project>/results/, snapshots/          results as received, and summaries
 .metrics/, metrics.html                 monitoring
+.web/                                   the browser app's runs and question titles
+.trash/                                 anything deleted in the browser app, to restore by hand
 ```
 
 # Good to know
 
-- It uses your Claude plan: about 15 helper runs for a whole round, fewer for one part, plus 2 for reading levels. Keep `ANTHROPIC_API_KEY` unset, or you may be billed through the API.
+- It uses your Claude plan: about 15 helper runs for a whole round, fewer for one part, plus 2 for reading levels. The browser app adds one small Haiku call to title new questions. Keep `ANTHROPIC_API_KEY` unset, or you may be billed through the API.
 - Quorum **never runs experiments**. Generated code is only checked for syntax and structure.
 - "Could not verify" means no match was found, not that a paper doesn't exist.
 - A quoted number being in a paper doesn't prove it was read from the right row.
@@ -225,7 +232,7 @@ Created automatically the first time you use Quorum, in `~/QuorumResearch` (chan
 | MCP server | Python, standard library only. It does everything that must be exact: looks citations up in OpenAlex and arXiv, searches papers for quoted numbers, computes bars and intervals, freezes hypotheses at approval, checks results files, and builds the paper's LaTeX |
 | Browser app | A local Python server that runs Claude Code in the background (`claude -p`, streaming JSON) and turns its events into stages, faces and cards. Loopback only, private link, never approves for you |
 | Pages | HTML, CSS and plain JavaScript, with the literature map drawn as SVG by code |
-| Tests | 27 offline tests on Python 3.9 and 3.14, including a scripted stand-in for `claude -p` that plays a whole session |
+| Tests | 30 offline tests on Python 3.9 and 3.14, including a scripted stand-in for `claude -p` that plays a whole session |
 
 # Tests
 
